@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::{
-    ACTION_TIMEOUT, ChangeKind, FileChange, GitError, LIST_LIMIT, MESSAGE_LIMIT, Repository, ensure_success,
-    nul_terminated, read_list, status,
+    ACTION_TIMEOUT, ChangeKind, FileChange, GitError, LIST_LIMIT, MESSAGE_LIMIT, Repository, command_in,
+    ensure_success, nul_terminated, read_list, status,
 };
 use crate::process::{self, CancelToken, Overflow, Request};
 
@@ -27,6 +27,9 @@ impl Repository {
             ChangeKind::SubmoduleContent => return Err(GitError::SubmoduleContent),
             ChangeKind::Deleted => return self.remove_from_index(&change.path, cancel),
             _ => {}
+        }
+        if change.path.as_os_str().as_encoded_bytes().ends_with(b"/") {
+            self.ensure_nested_repository_has_commits(&change.path, cancel)?;
         }
         if let Some(original) = change.moved_from() {
             self.remove_from_index(original, cancel)?;
@@ -63,6 +66,20 @@ impl Repository {
                 Ok(CommitOutcome::HooksInterrupted)
             }
             Err(error) => Err(error),
+        }
+    }
+
+    /// Only the current commit of a nested repository is recorded, so there must be one.
+    fn ensure_nested_repository_has_commits(
+        &self,
+        path: &Path,
+        cancel: &CancelToken,
+    ) -> Result<(), GitError> {
+        let mut command = command_in(&self.root().join(path));
+        command.args(["rev-parse", "--verify", "--quiet", "HEAD"]);
+        match read_list(&mut command, cancel) {
+            Err(GitError::Rejected(_)) => Err(GitError::NestedRepositoryWithoutCommits(path.to_owned())),
+            result => result.map(drop),
         }
     }
 

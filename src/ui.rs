@@ -14,8 +14,8 @@ use crate::text::{printable, printable_path};
 
 mod dialogs;
 
-const KEY_HELP: &str =
-    "Tab panel  ↑↓ move  ←→ scroll  Space stage/unstage  c commit  r reload  Esc cancel  q quit";
+const KEY_HELP: &str = "Tab panel  ↑↓ move  ←→ pan  Space stage  c commit  r reload  Esc cancel";
+const QUIT_HELP: &str = "  q quit";
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
     let [body, footer] = Layout::vertical([Constraint::Min(0), Constraint::Length(1)]).areas(frame.area());
@@ -50,7 +50,8 @@ fn draw_history(frame: &mut Frame, area: Rect, app: &mut App) {
     let title = format!(
         "{} ({})",
         printable_path(app.repository_root().file_name().unwrap_or_default().as_ref()),
-        printable(&app.working_tree.branch)
+        // Git itself writes a detached HEAD as `(detached)`.
+        printable(app.working_tree.branch.trim_matches(['(', ')']))
     );
     let inner = draw_panel(frame, area, title, app.focus == Panel::History);
     let change_count = app.working_tree.unstaged.len() + app.working_tree.staged.len();
@@ -72,11 +73,13 @@ fn draw_history(frame: &mut Frame, area: Rect, app: &mut App) {
 fn draw_loaded_count(frame: &mut Frame, area: Rect, history: &History) {
     let Some(border) = area.rows().next_back().filter(|_| area.height > 1 && area.width > 2) else { return };
     let suffix = match history.paging {
-        Paging::MoreToLoad => "+",
+        Paging::MoreToLoad | Paging::Outdated => "+",
         Paging::AllLoaded => "",
         Paging::Stopped => "+ (stopped, r reloads)",
     };
-    let count = Line::from(format!(" {}{suffix} commits ", history.commits.len())).dim().right_aligned();
+    let count = history.commits.len();
+    let unit = if count == 1 { "commit" } else { "commits" };
+    let count = Line::from(format!(" {count}{suffix} {unit} ")).dim().right_aligned();
     frame.render_widget(count, Rect { x: border.x + 1, width: border.width - 2, ..border });
 }
 
@@ -170,6 +173,12 @@ fn highlight(line: Line<'static>, is_selected: bool, is_focused: bool) -> Line<'
 }
 
 fn draw_footer(frame: &mut Frame, area: Rect, app: &App) {
+    // The way out stays visible however little room the rest leaves.
+    let quit = Line::from(QUIT_HELP).dim();
+    let [area, quit_area] =
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(quit.width() as u16)]).areas(area);
+    frame.render_widget(quit, quit_area);
+
     let activity = if app.is_busy() { "… " } else { "" };
     let mut spans = vec![Span::from(activity)];
     if !app.notice.is_empty() {

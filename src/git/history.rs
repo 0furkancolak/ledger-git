@@ -26,14 +26,20 @@ pub struct Commit {
 }
 
 impl Repository {
-    /// Lists up to `PAGE_SIZE` commits reachable from `head`, after the first `skip`.
+    /// Lists up to `count` commits reachable from `head`, after the first `skip`.
     /// Paging from a fixed commit keeps pages consistent when the branch moves.
-    pub fn commits(&self, head: &str, skip: usize, cancel: &CancelToken) -> Result<Vec<Commit>, GitError> {
+    pub fn commits(
+        &self,
+        head: &str,
+        skip: usize,
+        count: usize,
+        cancel: &CancelToken,
+    ) -> Result<Vec<Commit>, GitError> {
         let mut command = self.reading_command();
         command
             .args(["log", "-z", "--no-color", "--no-show-signature", "--encoding=UTF-8"])
             .args(["--date=format-local:%Y-%m-%d %H:%M", COMMIT_FORMAT])
-            .arg(format!("--max-count={PAGE_SIZE}"))
+            .arg(format!("--max-count={count}"))
             .arg(format!("--skip={skip}"))
             .args([head, "--"]);
         parse_commits(&read_list(&mut command, cancel)?)

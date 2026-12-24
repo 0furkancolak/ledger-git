@@ -14,7 +14,7 @@ use crate::process::CancelToken;
 #[derive(Clone, Debug)]
 pub enum Job {
     ReadWorkingTree,
-    ReadCommits { head: String, skip: usize },
+    ReadCommits { head: String, skip: usize, count: usize },
     ReadCommitFiles { id: String },
     ReadDiff(FileEntry),
     Act(Action),
@@ -42,8 +42,8 @@ impl Job {
     fn run(&self, repository: &Repository, cancel: &CancelToken) -> Result<Findings, GitError> {
         match self {
             Self::ReadWorkingTree => repository.working_tree(cancel).map(Findings::WorkingTree),
-            Self::ReadCommits { head, skip } => {
-                repository.commits(head, *skip, cancel).map(Findings::Commits)
+            Self::ReadCommits { head, skip, count } => {
+                repository.commits(head, *skip, *count, cancel).map(Findings::Commits)
             }
             Self::ReadCommitFiles { id } => repository.commit_files(id, cancel).map(Findings::CommitFiles),
             Self::ReadDiff(entry) => {
@@ -55,6 +55,22 @@ impl Job {
 }
 
 impl Action {
+    /// Different files can be staged in a row. Everything else depends on what the unfinished
+    /// action leaves behind, which is not on the screen yet.
+    pub fn can_follow(&self, unfinished: &Action) -> bool {
+        match (self.changed_file(), unfinished.changed_file()) {
+            (Some(file), Some(unfinished_file)) => file.path != unfinished_file.path,
+            _ => false,
+        }
+    }
+
+    fn changed_file(&self) -> Option<&FileChange> {
+        match self {
+            Self::Stage(change) | Self::Unstage(change) => Some(change),
+            Self::Commit { .. } => None,
+        }
+    }
+
     fn run(&self, repository: &Repository, cancel: &CancelToken) -> Result<Findings, GitError> {
         match self {
             Self::Stage(change) => repository.stage(change, cancel).map(|()| Findings::IndexChanged),

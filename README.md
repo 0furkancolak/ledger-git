@@ -25,13 +25,15 @@ cargo install --path .           # ledger-git komutu olarak kurar
 │                                                ││@@ -1,3 +1,3 @@                        │
 └───────────────────────────────────── 2 commits ┘│ fn main() {                           │
 ┌ Files (3) ─────────────────────────────────────┐│-    println!("merhaba");              │
-│[ ] M main.rs                                   ││+    println!("merhaba dünya");        │
-│[ ] ? satır\nsonu.txt                           ││ }                                     │
-│[x] M günlük notlar.md                          ││                                       │
+│[x] M günlük notlar.md                          ││+    println!("merhaba dünya");        │
+│[ ] M main.rs                                   ││ }                                     │
+│[ ] ? satır\nsonu.txt                           ││                                       │
 └────────────────────────────────────────────────┘└───────────────────────────────────────┘
 ```
 
-Geçmişin ilk satırı commit edilmemiş değişikliklerdir. `[x]` stage edilmiş, `[ ]` edilmemiş dosyayı gösterir. İki tarafta da değişikliği olan dosya iki kez listelenir.
+Geçmişin ilk satırı commit edilmemiş değişikliklerdir. `[x]` stage edilmiş, `[ ]` edilmemiş dosyayı gösterir. İki tarafta da değişikliği olan dosya art arda iki satırda listelenir.
+
+Dosyalar yola göre sıralıdır. Stage veya unstage edilen dosya yerinde kalır, yalnızca işareti değişir ve imleç üzerinde durur. Dosyaları sırayla stage etmek için `Boşluk`, `↓`, `Boşluk` kullanabilirsiniz. Aynı dosyada ikinci `Boşluk` işlemi geri alır.
 
 | Tuş | İş |
 | --- | --- |
@@ -41,7 +43,7 @@ Geçmişin ilk satırı commit edilmemiş değişikliklerdir. `[x]` stage edilmi
 | `Boşluk` | Dosyayı stage veya unstage eder (Files paneli) |
 | `s`, `u` | Yalnızca stage eder, yalnızca unstage eder (Files paneli) |
 | `c` | Commit mesajı penceresini açar. `Ctrl+S` commit atar, `Esc` metni saklayıp kapatır |
-| `r` | Repoyu yeniden okur |
+| `r` | Repoyu yeniden okur. Seçili commit, dosya ve kaydırma konumu korunur |
 | `Esc` | Çalışan git komutunu iptal eder. Hata penceresinde `↑` `↓` kaydırır, diğer tuşlar kapatır |
 | `q` | Çıkar. Bir işlem sürüyorsa önce `Esc` ister |
 | `Ctrl+C` | Hemen çıkar ve süren işlemi iptal eder |
@@ -51,8 +53,9 @@ Geçmişin ilk satırı commit edilmemiş değişikliklerdir. `[x]` stage edilmi
 - Bütün işler `git` komutuyla yapılır, bu yüzden hook'larınız ve git ayarlarınız geçerlidir. Çıktı `--porcelain=v2 -z` gibi makine için tasarlanmış biçimlerde okunur.
 - Dosya yolları kabuktan geçmez, `--` işaretinden sonra verilir ve desen sayılmaz. Stage ve unstage yalnızca seçilen girdiyi değiştirir. Boşluk, satır sonu, Türkçe harf veya `*` içeren adlar bu nedenle sorunsuzdur.
 - Commit mesajı standart girdiden gider. Hook commit'i reddederse çıktısı gösterilir ve mesajınız kaybolmaz.
+- Bir birleştirme sürerken commit penceresi git'in hazırladığı mesajla (yorum satırları olmadan) açılır.
 - Geçmiş 200'lük sayfalarla, listede ilerledikçe yüklenir.
-- Git arka planda çalışır, aynı anda tek iş yürür. Okumalar 30 saniyeyle, stage, unstage ve commit 10 dakikayla sınırlıdır.
+- Git arka planda çalışır, aynı anda tek iş yürür. Bir stage sürerken başka dosyalarda bastığınız stage tuşları sıraya alınır. Okumalar 30 saniyeyle, stage, unstage ve commit 10 dakikayla sınırlıdır.
 - İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. Commit oluştuktan sonraki bir hook durdurulursa commit'in atıldığı yazılır. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner. Terminal penceresi kapanırsa program kendiliğinden sonlanır.
 - Gezinmek repoya yazmaz: `textconv` ve `fsmonitor` programları bu sırada çalıştırılmaz. Temizleme filtreleri (`filter.*.clean`, örneğin Git LFS) git'in karşılaştırması için gerekli olduğundan çalışabilir.
 - Git ve hook'lar terminalden ayrı bir oturumda çalışır, ekranın üzerine yazamaz.
@@ -80,6 +83,7 @@ cargo test --locked
 - Stage ve unstage dosya bütünüyle yapılır, satır veya parça seçilemez.
 - Dal değiştirme, dal grafiği, arama, stash, amend, fetch ve çakışma çözme ekranı yoktur. Geçmişte commit mesajının yalnızca ilk satırı görünür.
 - Bir dosyanın yerini aynı adlı bir dizin aldıysa index ikisini birden tutamaz. Önce silinen dosyayı, sonra dizindekileri stage etmeniz (geri alırken tersini yapmanız) gerekir. Yanlış sırada git'in hatası gösterilir ve hiçbir şey değişmez.
+- Sparse checkout kullanan bir repoda koninin dışındaki dosyalar da stage edilebilir. `git add` bunu reddeder.
 - Alt modülün içindeki değişiklikler (`m`) buradan stage edilemez, önce alt modülde commit atmanız gerekir.
 - Çakışan dosyayı stage etmek, git'te olduğu gibi onu çözülmüş sayar. İçinde çakışma işareti kalıp kalmadığı denetlenmez.
 - Stage edilmiş değişiklik yokken commit penceresi açılmaz. Değişiklik içermeyen bir merge'i komut satırından tamamlamanız gerekir.

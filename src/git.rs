@@ -9,6 +9,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use crate::process::{self, CancelToken, Completeness, Output, Overflow, ProcessError, Request};
+use crate::text;
 
 pub mod actions;
 pub mod diff;
@@ -50,6 +51,7 @@ pub enum GitError {
     EmptyMessage,
     MessageTooLong,
     SubmoduleContent,
+    NestedRepositoryWithoutCommits(PathBuf),
 }
 
 impl GitError {
@@ -69,6 +71,12 @@ impl fmt::Display for GitError {
             Self::SubmoduleContent => {
                 write!(f, "these changes are inside a submodule; commit them there first")
             }
+            Self::NestedRepositoryWithoutCommits(path) => write!(
+                f,
+                "{} is a git repository without commits, so there is nothing to record yet; \
+                 commit inside it first, or list it in .gitignore",
+                text::printable_path(path)
+            ),
             Self::EmptyMessage => write!(f, "the commit message is empty"),
             Self::MessageTooLong => write!(f, "the commit message is over {} KiB", MESSAGE_LIMIT / 1024),
         }
@@ -138,6 +146,8 @@ impl FileChange {
 #[derive(Clone, Debug)]
 pub struct Repository {
     root: PathBuf,
+    /// Where git keeps the message it prepared for a merge, when there is one.
+    prepared_message_file: PathBuf,
 }
 
 impl Repository {
@@ -146,14 +156,9 @@ impl Repository {
         if !path.is_dir() {
             return Err(GitError::Rejected(format!("{path:?} is not a directory")));
         }
-        let start = Self { root: path.to_owned() };
-        let mut command = start.reading_command();
-        command.args(["rev-parse", "--show-toplevel"]);
-        let mut output = read_list(&mut command, &CancelToken::default())?;
-        if output.pop() != Some(b'\n') || output.is_empty() {
-            return Err(GitError::UnexpectedOutput("work tree path"));
-        }
-        Ok(Self { root: path_from_bytes(&output) })
+        let root = locate(path, &["--show-toplevel"])?;
+        let prepared_message_file = locate(&root, &["--path-format=absolute", "--git-path", "MERGE_MSG"])?;
+        Ok(Self { root, prepared_message_file })
     }
 
     pub fn root(&self) -> &Path {
@@ -161,12 +166,7 @@ impl Repository {
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new("git");
-        command.current_dir(&self.root).env("GIT_TERMINAL_PROMPT", "0");
-        for variable in REDIRECTING_VARIABLES {
-            command.env_remove(variable);
-        }
-        command
+        command_in(&self.root)
     }
 
     /// Looking around must not write to the repository, run its hooks, or take the index
@@ -179,14 +179,38 @@ impl Repository {
     }
 }
 
+fn command_in(directory: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(directory).env("GIT_TERMINAL_PROMPT", "0");
+    for variable in REDIRECTING_VARIABLES {
+        command.env_remove(variable);
+    }
+    command
+}
+
+/// Asks `git rev-parse` for one path.
+fn locate(directory: &Path, question: &[&str]) -> Result<PathBuf, GitError> {
+    let mut command = command_in(directory);
+    command.arg("rev-parse").args(question);
+    let mut output = read_list(&mut command, &CancelToken::default())?;
+    if output.pop() != Some(b'\n') || output.is_empty() {
+        return Err(GitError::UnexpectedOutput("path"));
+    }
+    Ok(path_from_bytes(&output))
+}
+
 /// Runs a command whose output must be complete to be useful.
 fn read_list(command: &mut Command, cancel: &CancelToken) -> Result<Vec<u8>, GitError> {
-    let request = Request {
-        stdin: None,
-        timeout: READ_TIMEOUT,
-        output_limit: LIST_LIMIT,
-        overflow: Overflow::StopProcess,
-    };
+    read_converted(command, None, cancel)
+}
+
+fn read_converted(
+    command: &mut Command,
+    stdin: Option<Vec<u8>>,
+    cancel: &CancelToken,
+) -> Result<Vec<u8>, GitError> {
+    let request =
+        Request { stdin, timeout: READ_TIMEOUT, output_limit: LIST_LIMIT, overflow: Overflow::StopProcess };
     let output = process::run(command, request, cancel)?;
     if output.stdout_completeness == Completeness::Truncated {
         return Err(GitError::OutputTooLarge);

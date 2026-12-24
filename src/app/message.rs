@@ -8,6 +8,7 @@ pub struct MessageEditor {
     text: String,
     /// Byte offset, always on a character boundary.
     cursor: usize,
+    suggestion: String,
 }
 
 impl MessageEditor {
@@ -17,6 +18,15 @@ impl MessageEditor {
 
     pub fn clear(&mut self) {
         *self = Self::default();
+    }
+
+    /// Starts from `suggestion` (or nothing), unless the user has written something.
+    pub fn suggest(&mut self, suggestion: Option<&str>) {
+        if self.text.is_empty() || self.text == self.suggestion {
+            self.clear();
+            self.paste(suggestion.unwrap_or_default());
+            self.suggestion.clone_from(&self.text);
+        }
     }
 
     /// The line the cursor is on, and the text before it on that line.

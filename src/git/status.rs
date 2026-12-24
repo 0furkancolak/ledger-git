@@ -1,6 +1,12 @@
 //! Branch and changed files, from `git status --porcelain=v2 -z`.
 
-use super::{ChangeKind, FileChange, GitError, Repository, nul_terminated, path_from_bytes, read_list};
+use std::fs::File;
+use std::io::Read;
+
+use super::{
+    ChangeKind, FileChange, GitError, MESSAGE_LIMIT, Repository, nul_terminated, path_from_bytes,
+    read_converted, read_list,
+};
 use crate::process::CancelToken;
 
 #[cfg(test)]
@@ -21,13 +27,31 @@ pub struct WorkingTree {
     pub head: Option<String>,
     pub unstaged: Vec<FileChange>,
     pub staged: Vec<FileChange>,
+    /// The message git suggests for the commit that ends a merge, without its comments.
+    pub prepared_message: Option<String>,
 }
 
 impl Repository {
     pub fn working_tree(&self, cancel: &CancelToken) -> Result<WorkingTree, GitError> {
         let mut command = self.reading_command();
         command.args(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]);
-        parse(&read_list(&mut command, cancel)?)
+        let mut tree = parse(&read_list(&mut command, cancel)?)?;
+        tree.prepared_message = self.prepared_message(cancel)?;
+        Ok(tree)
+    }
+
+    fn prepared_message(&self, cancel: &CancelToken) -> Result<Option<String>, GitError> {
+        let Ok(file) = File::open(&self.prepared_message_file) else { return Ok(None) };
+        let mut message = Vec::new();
+        if file.take(MESSAGE_LIMIT as u64).read_to_end(&mut message).is_err() {
+            return Ok(None);
+        }
+        // Git knows which character starts a comment; it can be configured.
+        let mut command = self.reading_command();
+        command.args(["stripspace", "--strip-comments"]);
+        let message = read_converted(&mut command, Some(message), cancel)?;
+        let message = String::from_utf8_lossy(&message).trim_end().to_owned();
+        Ok(Some(message).filter(|message| !message.is_empty()))
     }
 }
 

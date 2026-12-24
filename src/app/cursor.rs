@@ -31,6 +31,13 @@ impl Cursor {
         self.selected = row.min(row_count.saturating_sub(1));
     }
 
+    /// Follows a row to its new place, at the same height on the screen where possible.
+    pub fn follow(&mut self, row: usize, row_count: usize) {
+        let height_on_screen = self.selected.saturating_sub(self.first_visible);
+        self.select(row, row_count);
+        self.first_visible = self.selected.saturating_sub(height_on_screen);
+    }
+
     pub fn move_by(&mut self, movement: Movement, row_count: usize) {
         let row = moved(self.selected, movement, self.height, row_count);
         self.select(row, row_count);

@@ -345,3 +345,208 @@ fn control_s_outside_the_commit_dialog_stages_nothing() {
     screen.assert_shows("[ ] M f");
     assert_eq!(test.git(["diff", "--cached", "--name-only"]), "");
 }
+
+/// Rows of the screen that contain `text`, from top to bottom.
+fn rows_with(screen: &Screen, text: &str) -> Vec<usize> {
+    let screen_text = screen.text();
+    screen_text.lines().enumerate().filter(|(_, line)| line.contains(text)).map(|(row, _)| row).collect()
+}
+
+fn staged_names(test: &TestRepository) -> Vec<String> {
+    test.git(["diff", "--cached", "--name-only"]).lines().map(str::to_owned).collect()
+}
+
+/// A repository whose tracked files are all edited but not staged.
+fn repository_with_edited_files(names: &[&str]) -> TestRepository {
+    let old: Vec<_> = names.iter().map(|name| (*name, "old\n")).collect();
+    let test = TestRepository::with_commit(&old);
+    let numbered: String = (0..200).map(|number| format!("row{number:03}\n")).collect();
+    names.iter().for_each(|name| test.write(name, &numbered));
+    test
+}
+
+#[test]
+fn reload_keeps_the_selected_file_and_its_scroll_position() {
+    let test = repository_with_edited_files(&["a", "b", "c", "d", "e"]);
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Tab);
+    (0..3).for_each(|_| screen.press(KeyCode::Down));
+    screen.settle();
+    screen.press(KeyCode::Tab);
+    (0..3).for_each(|_| {
+        screen.press(KeyCode::PageDown);
+        screen.draw();
+    });
+    screen.settle();
+    let before = screen.text();
+    assert!(!before.contains("+row000"));
+
+    screen.press(KeyCode::Char('r'));
+    screen.settle();
+    assert_eq!(screen.app.files.selected().unwrap().change.path.to_str(), Some("d"));
+    assert_eq!(rows_with(&screen, "+row"), (1..28).collect::<Vec<_>>());
+    let without_footer = |text: &str| text.lines().take(29).collect::<Vec<_>>().join("\n");
+    assert_eq!(without_footer(&screen.text()), without_footer(&before));
+}
+
+#[test]
+fn reload_keeps_the_selected_commit_when_newer_ones_appear() {
+    let test = TestRepository::empty();
+    test.import_commits(450);
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::End);
+    screen.settle();
+    screen.press(KeyCode::End);
+    screen.settle();
+    let selected = screen.app.history.selected_commit().unwrap().clone();
+    let row = rows_with(&screen, &selected.short_id);
+
+    test.git(["commit", "--quiet", "--allow-empty", "--message=Newer"]);
+    test.git(["tag", "new-tag", &selected.id]);
+    screen.press(KeyCode::Char('r'));
+    screen.settle();
+    let reloaded = screen.app.history.selected_commit().unwrap();
+    assert_eq!(reloaded.id, selected.id);
+    assert_eq!(rows_with(&screen, &selected.short_id), row);
+    screen.assert_shows("tag: new-tag");
+}
+
+#[test]
+fn reload_returns_to_the_top_when_the_selected_commit_is_gone() {
+    let test = TestRepository::with_commit(&[("f", "one\n")]);
+    test.write("f", "two\n");
+    test.git(["commit", "--quiet", "--all", "--message=Doomed"]);
+    test.write("f", "three\n");
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Down);
+    screen.settle();
+    test.git(["update-ref", "HEAD", "HEAD~1"]);
+    screen.press(KeyCode::Char('r'));
+    screen.settle();
+    screen.assert_hides("Doomed");
+    assert!(screen.app.history.selected_commit().is_none());
+    screen.assert_shows("+three");
+}
+
+#[test]
+fn staging_one_file_after_another_skips_none() {
+    let test = repository_with_edited_files(&["a", "b", "c"]);
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Tab);
+    for key in [KeyCode::Char(' '), KeyCode::Down, KeyCode::Char(' ')] {
+        screen.press(key);
+        screen.settle();
+    }
+    assert_eq!(staged_names(&test), ["a", "b"]);
+}
+
+#[test]
+fn staging_the_second_of_two_files_keeps_the_first_staged() {
+    let test = repository_with_edited_files(&["a", "b"]);
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Tab);
+    for key in [KeyCode::Char(' '), KeyCode::Down, KeyCode::Char(' ')] {
+        screen.press(key);
+        screen.settle();
+    }
+    assert_eq!(staged_names(&test), ["a", "b"]);
+    // The same key on the same file takes the last step back.
+    screen.press(KeyCode::Char(' '));
+    screen.settle();
+    assert_eq!(staged_names(&test), ["a"]);
+}
+
+#[test]
+fn the_quit_key_is_visible_in_80_columns() {
+    let mut screen = Screen::open(&TestRepository::empty());
+    screen.terminal = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    screen.draw();
+    screen.assert_shows("Esc cancel");
+    screen.assert_shows("q quit");
+    screen.app.notice = "A long notice that pushes the help aside ".repeat(3);
+    screen.draw();
+    screen.assert_shows("q quit");
+}
+
+/// Starts a merge that stops before its commit because of a conflict, and resolves it.
+fn repository_in_a_merge() -> TestRepository {
+    let test = TestRepository::with_commit(&[("f", "base\n")]);
+    test.git(["checkout", "--quiet", "-b", "side"]);
+    test.write("f", "side\n");
+    test.git(["commit", "--quiet", "--all", "--message=Side"]);
+    test.git(["checkout", "--quiet", "main"]);
+    test.write("f", "main\n");
+    test.git(["commit", "--quiet", "--all", "--message=Main"]);
+    let merge = std::process::Command::new("git").current_dir(test.path()).args(["merge", "side"]).output();
+    assert!(!merge.unwrap().status.success());
+    test.write("f", "both\n");
+    test.git(["add", "f"]);
+    test
+}
+
+#[test]
+fn a_merge_starts_with_the_message_git_prepared() {
+    let test = repository_in_a_merge();
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Char('c'));
+    screen.draw();
+    screen.assert_shows("Merge branch 'side'");
+    screen.assert_hides("Conflicts");
+    screen.type_text(" (edited)");
+    screen.press_control('s');
+    screen.settle();
+    assert_eq!(test.git(["log", "-1", "--format=%B"]).trim(), "Merge branch 'side' (edited)");
+    assert_eq!(test.git(["log", "-1", "--format=%P"]).split_whitespace().count(), 2);
+}
+
+#[test]
+fn the_prepared_message_does_not_outlive_its_merge() {
+    let test = repository_in_a_merge();
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Char('c'));
+    screen.press(KeyCode::Esc);
+    test.git(["merge", "--abort"]);
+    test.write("f", "unrelated\n");
+    test.git(["add", "f"]);
+    screen.press(KeyCode::Char('r'));
+    screen.settle();
+    screen.press(KeyCode::Char('c'));
+    assert_eq!(screen.app.message.text(), "");
+}
+
+#[test]
+fn a_detached_head_and_a_single_commit_are_worded_properly() {
+    let test = TestRepository::with_commit(&[("f", "")]);
+    test.git(["checkout", "--quiet", "--detach"]);
+    let screen = Screen::open(&test);
+    screen.assert_shows(" (detached) ");
+    screen.assert_shows(" 1 commit ");
+}
+
+#[test]
+fn a_nested_repository_without_commits_is_explained() {
+    let test = TestRepository::empty();
+    fs::create_dir(test.file("nested")).unwrap();
+    test.git(["init", "--quiet", "nested"]);
+    test.write("nested/f", "x\n");
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Tab);
+    screen.press(KeyCode::Char('s'));
+    screen.settle();
+    screen.assert_shows("a git repository without commits");
+}
+
+#[test]
+fn keys_pressed_while_staging_are_not_lost() {
+    let test = repository_with_edited_files(&["a", "b", "c", "d"]);
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Tab);
+    for _ in 0..3 {
+        screen.press(KeyCode::Char(' '));
+        screen.app.advance();
+        screen.press(KeyCode::Down);
+    }
+    screen.settle();
+    assert_eq!(staged_names(&test), ["a", "b", "c"]);
+    assert_eq!(screen.app.files.selected().unwrap().change.path.to_str(), Some("d"));
+}
