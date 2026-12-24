@@ -1,0 +1,190 @@
+//! Diffs as classified lines, ready to be coloured.
+
+use std::process::Command;
+
+use super::{
+    ChangeKind, DIFF_LIMIT, FileChange, GitError, READ_TIMEOUT, Repository, ensure_success, explain_failure,
+};
+use crate::process::{self, CancelToken, Completeness, Output, Overflow, Request};
+use crate::text;
+
+#[cfg(test)]
+mod tests;
+
+/// `git diff --no-index` reports "files differ" with this exit code.
+const FILES_DIFFER: i32 = 1;
+
+/// Which two versions of a file are compared.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Comparison {
+    IndexToWorkTree,
+    HeadToIndex,
+    Commit { id: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineKind {
+    Header,
+    Hunk,
+    Context,
+    Added,
+    Removed,
+    Note,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DiffLine {
+    pub kind: LineKind,
+    /// Safe to print: control characters are already escaped.
+    pub text: String,
+}
+
+impl DiffLine {
+    pub(crate) fn note(text: impl Into<String>) -> Self {
+        Self { kind: LineKind::Note, text: text.into() }
+    }
+}
+
+impl Repository {
+    pub fn diff(
+        &self,
+        comparison: &Comparison,
+        change: &FileChange,
+        cancel: &CancelToken,
+    ) -> Result<Vec<DiffLine>, GitError> {
+        match comparison {
+            Comparison::Commit { id } => {
+                let mut command = self.commit_diff_command();
+                command.args(["--patch", "--no-ext-diff", id]);
+                read_diff(with_paths(&mut command, change), cancel)
+            }
+            Comparison::HeadToIndex => {
+                let mut command = self.diff_command();
+                command.arg("--cached");
+                read_diff(with_paths(&mut command, change), cancel)
+            }
+            Comparison::IndexToWorkTree if change.kind == ChangeKind::Untracked => {
+                self.untracked_diff(change, cancel)
+            }
+            Comparison::IndexToWorkTree => read_diff(with_paths(&mut self.diff_command(), change), cancel),
+        }
+    }
+
+    /// Overrides only the settings that would make the output something other than a patch.
+    fn diff_command(&self) -> Command {
+        let mut command = self.reading_command();
+        command.args(["diff", "--no-color", "--no-ext-diff", "--submodule=short", "--find-renames"]);
+        command
+    }
+
+    /// Git has nothing to compare an untracked file with, so it is compared with an empty one.
+    fn untracked_diff(&self, change: &FileChange, cancel: &CancelToken) -> Result<Vec<DiffLine>, GitError> {
+        let file = self.root().join(&change.path);
+        if change.path.as_os_str().as_encoded_bytes().ends_with(b"/") {
+            return Ok(vec![DiffLine::note("Another git repository")]);
+        }
+        // `--no-index` would follow a link to a directory instead of showing the link.
+        if let Ok(target) = file.read_link() {
+            return Ok(vec![DiffLine::note(format!("Symbolic link to {}", text::printable_path(&target)))]);
+        }
+        let mut command = self.diff_command();
+        command.args(["--no-index", "--", "/dev/null"]);
+        // A lone dash would mean standard input.
+        command.arg(if change.path.as_os_str() == "-" { "./-".as_ref() } else { change.path.as_os_str() });
+
+        let output = run_diff(&mut command, cancel)?;
+        let differs = output.status.and_then(|status| status.code()) == Some(FILES_DIFFER);
+        if differs && output.stdout.is_empty() {
+            return Err(GitError::Rejected(explain_failure(&output)));
+        }
+        if !differs {
+            ensure_diff_succeeded(&output)?;
+        }
+        Ok(lines_of(&output))
+    }
+}
+
+fn with_paths<'a>(command: &'a mut Command, change: &FileChange) -> &'a mut Command {
+    command.arg("--").args(change.paths_to_compare())
+}
+
+fn read_diff(command: &mut Command, cancel: &CancelToken) -> Result<Vec<DiffLine>, GitError> {
+    let output = run_diff(command, cancel)?;
+    ensure_diff_succeeded(&output)?;
+    Ok(lines_of(&output))
+}
+
+fn run_diff(command: &mut Command, cancel: &CancelToken) -> Result<Output, GitError> {
+    let request = Request {
+        stdin: None,
+        timeout: READ_TIMEOUT,
+        output_limit: DIFF_LIMIT,
+        overflow: Overflow::StopProcess,
+    };
+    Ok(process::run(command, request, cancel)?)
+}
+
+/// A diff cut at the size limit is still worth showing, whatever became of the process.
+fn ensure_diff_succeeded(output: &Output) -> Result<(), GitError> {
+    if output.stdout_completeness == Completeness::Truncated { Ok(()) } else { ensure_success(output) }
+}
+
+fn lines_of(output: &Output) -> Vec<DiffLine> {
+    let mut lines = classify(&output.stdout);
+    if lines.is_empty() {
+        lines.push(DiffLine::note("No differences in content"));
+    }
+    if output.stdout_completeness != Completeness::Complete {
+        lines.push(DiffLine::note("The rest of this diff is not shown"));
+    }
+    lines
+}
+
+fn classify(patch: &[u8]) -> Vec<DiffLine> {
+    let mut section = Section::Header;
+    patch
+        .split_inclusive(|byte| *byte == b'\n')
+        .map(|line| line.strip_suffix(b"\n").unwrap_or(line))
+        .map(|line| {
+            section = section.after(line);
+            DiffLine { kind: section.kind_of(line), text: text::printable_line(line) }
+        })
+        .collect()
+}
+
+/// Tracking the section keeps a removed line `-- x` (printed as `--- x`) apart from a file header.
+#[derive(Clone, Copy)]
+enum Section {
+    Header,
+    /// Content lines start with one marker column per compared version.
+    Hunk {
+        marker_columns: usize,
+    },
+}
+
+impl Section {
+    fn after(self, line: &[u8]) -> Self {
+        let at_signs = line.iter().take_while(|byte| **byte == b'@').count();
+        if at_signs >= 2 {
+            Self::Hunk { marker_columns: at_signs - 1 }
+        } else if line.starts_with(b"diff ") {
+            Self::Header
+        } else {
+            self
+        }
+    }
+
+    fn kind_of(self, line: &[u8]) -> LineKind {
+        let Self::Hunk { marker_columns } = self else {
+            return LineKind::Header;
+        };
+        let markers = &line[..marker_columns.min(line.len())];
+        match line.first() {
+            Some(b'@') => LineKind::Hunk,
+            Some(b'\\') => LineKind::Note,
+            _ if markers.contains(&b'+') => LineKind::Added,
+            _ if markers.contains(&b'-') => LineKind::Removed,
+            _ => LineKind::Context,
+        }
+    }
+}

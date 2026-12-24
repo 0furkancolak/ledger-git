@@ -1,0 +1,230 @@
+//! Access to one repository through the `git` command.
+
+use std::ffi::OsString;
+use std::fmt;
+use std::io;
+use std::os::unix::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use crate::process::{self, CancelToken, Completeness, Output, Overflow, ProcessError, Request};
+
+pub mod actions;
+pub mod diff;
+pub mod history;
+pub mod status;
+
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Hooks and filters run as part of an action, and may include a whole test suite.
+const ACTION_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+const LIST_LIMIT: usize = 64 * 1024 * 1024;
+const DIFF_LIMIT: usize = 4 * 1024 * 1024;
+const MESSAGE_LIMIT: usize = 64 * 1024;
+
+/// The repository is chosen by path only. These would silently redirect git elsewhere,
+/// for example when the program is started from a hook.
+const REDIRECTING_VARIABLES: [&str; 7] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+    "GIT_NAMESPACE",
+    "GIT_OBJECT_DIRECTORY",
+];
+
+#[derive(Debug)]
+pub enum GitError {
+    GitNotInstalled,
+    Process(ProcessError),
+    /// Git exited with an error; the text is its own explanation.
+    Rejected(String),
+    UnexpectedOutput(&'static str),
+    OutputTooLarge,
+    EmptyMessage,
+    MessageTooLong,
+}
+
+impl GitError {
+    pub fn is_cancellation(&self) -> bool {
+        matches!(self, Self::Process(ProcessError::Cancelled))
+    }
+}
+
+impl fmt::Display for GitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GitNotInstalled => write!(f, "the git command was not found"),
+            Self::Process(error) => write!(f, "git: {error}"),
+            Self::Rejected(explanation) => write!(f, "{explanation}"),
+            Self::UnexpectedOutput(what) => write!(f, "git printed an unexpected {what}"),
+            Self::OutputTooLarge => write!(f, "git printed more than {} MiB", LIST_LIMIT / 1024 / 1024),
+            Self::EmptyMessage => write!(f, "the commit message is empty"),
+            Self::MessageTooLong => write!(f, "the commit message is over {} KiB", MESSAGE_LIMIT / 1024),
+        }
+    }
+}
+
+impl std::error::Error for GitError {}
+
+impl From<ProcessError> for GitError {
+    fn from(error: ProcessError) -> Self {
+        match error {
+            ProcessError::Io(error) if error.kind() == io::ErrorKind::NotFound => Self::GitNotInstalled,
+            other => Self::Process(other),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChangeKind {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+    Copied,
+    TypeChanged,
+    Untracked,
+    Conflicted,
+}
+
+impl ChangeKind {
+    fn from_status_letter(letter: u8) -> Option<Self> {
+        match letter {
+            b'A' => Some(Self::Added),
+            b'M' => Some(Self::Modified),
+            b'D' => Some(Self::Deleted),
+            b'R' => Some(Self::Renamed),
+            b'C' => Some(Self::Copied),
+            b'T' => Some(Self::TypeChanged),
+            b'U' => Some(Self::Conflicted),
+            _ => None,
+        }
+    }
+
+    fn has_original_path(self) -> bool {
+        matches!(self, Self::Renamed | Self::Copied)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    pub path: PathBuf,
+    /// Where a renamed or copied file came from.
+    pub original_path: Option<PathBuf>,
+    pub kind: ChangeKind,
+}
+
+impl FileChange {
+    /// Git recognises a rename or copy only when it is given both paths.
+    fn paths_to_compare(&self) -> impl Iterator<Item = &Path> {
+        std::iter::once(self.path.as_path()).chain(self.original_path.as_deref())
+    }
+
+    /// A rename changes both of its paths. A copy leaves its original as it was, so
+    /// staged changes of that file must not be affected.
+    fn paths_to_update(&self) -> impl Iterator<Item = &Path> {
+        let moved_from = self.original_path.as_deref().filter(|_| self.kind == ChangeKind::Renamed);
+        std::iter::once(self.path.as_path()).chain(moved_from)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Repository {
+    root: PathBuf,
+}
+
+impl Repository {
+    /// Finds the repository whose work tree contains `path`.
+    pub fn discover(path: &Path) -> Result<Self, GitError> {
+        if !path.is_dir() {
+            return Err(GitError::Rejected(format!("{path:?} is not a directory")));
+        }
+        let start = Self { root: path.to_owned() };
+        let mut command = start.reading_command();
+        command.args(["rev-parse", "--show-toplevel"]);
+        let mut output = read_list(&mut command, &CancelToken::default())?;
+        if output.pop() != Some(b'\n') || output.is_empty() {
+            return Err(GitError::UnexpectedOutput("work tree path"));
+        }
+        Ok(Self { root: path_from_bytes(&output) })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new("git");
+        command.current_dir(&self.root).env("GIT_TERMINAL_PROMPT", "0");
+        for variable in REDIRECTING_VARIABLES {
+            command.env_remove(variable);
+        }
+        command
+    }
+
+    /// For commands that take paths. Git passes this setting on to hooks as well,
+    /// where it would change their own path patterns, so commits must not use it.
+    fn path_command(&self) -> Command {
+        let mut command = self.command();
+        command.arg("--literal-pathspecs");
+        command
+    }
+
+    /// Reading must not take the index lock away from a git command run elsewhere.
+    fn reading_command(&self) -> Command {
+        let mut command = self.path_command();
+        // By default git prints non-ASCII letters in diff headers as octal codes.
+        command.args(["--no-optional-locks", "-c", "core.quotePath=false"]);
+        command
+    }
+}
+
+/// Runs a command whose output must be complete to be useful.
+fn read_list(command: &mut Command, cancel: &CancelToken) -> Result<Vec<u8>, GitError> {
+    let request = Request {
+        stdin: None,
+        timeout: READ_TIMEOUT,
+        output_limit: LIST_LIMIT,
+        overflow: Overflow::StopProcess,
+    };
+    let output = process::run(command, request, cancel)?;
+    if output.stdout_completeness == Completeness::Truncated {
+        return Err(GitError::OutputTooLarge);
+    }
+    ensure_success(&output)?;
+    if output.stdout_completeness == Completeness::StillOpen {
+        return Err(GitError::UnexpectedOutput("end of output"));
+    }
+    Ok(output.stdout)
+}
+
+fn ensure_success(output: &Output) -> Result<(), GitError> {
+    if output.status.is_some_and(|status| status.success()) {
+        return Ok(());
+    }
+    Err(GitError::Rejected(explain_failure(output)))
+}
+
+/// Git explains most failures on stderr, but some (such as an empty commit) on stdout.
+fn explain_failure(output: &Output) -> String {
+    let explanation = [&output.stderr, &output.stdout]
+        .into_iter()
+        .map(|stream| String::from_utf8_lossy(stream).trim().to_owned())
+        .find(|text| !text.is_empty());
+    match (explanation, output.status) {
+        (Some(text), _) => text,
+        (None, Some(status)) => format!("git failed without an explanation ({status})"),
+        (None, None) => "git was stopped".to_owned(),
+    }
+}
+
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(OsString::from_vec(bytes.to_vec()))
+}
+
+/// Splits the NUL terminated records of a `-z` listing.
+fn nul_terminated(output: &[u8]) -> impl Iterator<Item = &[u8]> {
+    output.split_inclusive(|byte| *byte == 0).map(|record| record.strip_suffix(&[0]).unwrap_or(record))
+}
