@@ -23,7 +23,7 @@ cargo run --release --features gui -- --gui ~/projem
 cargo install --locked --path . --features gui   # sonra: ledger-git --gui ~/projem
 ```
 
-Linux'ta pencere için ek paketler gerekir. Ubuntu'da `sudo apt-get install libvulkan1 mesa-vulkan-drivers libxkbcommon-x11-dev libwayland-dev` ile kurabilirsiniz. Program `gui` olmadan derlendiyse `--gui` nasıl kurulacağını yazıp çıkar.
+Linux'ta pencere için ek paketler gerekir. Ubuntu'da `sudo apt-get install libfontconfig-dev libvulkan1 mesa-vulkan-drivers libxkbcommon-x11-dev libwayland-dev` ile kurabilirsiniz. Program `gui` olmadan derlendiyse `--gui` nasıl kurulacağını yazıp çıkar.
 
 Terminal ekranı:
 
@@ -121,7 +121,7 @@ cargo test --locked --features gui
 - Dal geçişi sürerken program kapatılırsa git durdurulur ve dosyaların bir kısmı değişmiş kalabilir.
 - Stash, amend, fetch ve çakışma çözme ekranı yoktur.
 - Arama mesaj ve yazar için ayrı ayrı en yeni 1000 eşleşmeyi gösterir, dosya içeriğinde aramaz. Arama sonuçlarında dal grafiği çizilmez.
-- Dal grafiği yalnızca penceredir ve en çok 12 şerit çizer. Tarihi ebeveyninden eski olan bir commit'in ebeveyn çizgisi çizilmeyebilir.
+- Dal grafiği yalnızca pencerede çizilir ve en çok 12 şerit gösterir. Tarihi ebeveyninden eski olan bir commit'in ebeveyn çizgisi çizilmeyebilir.
 - Pencerede fark metni seçilip kopyalanamaz. Hata ve mesaj metninin en son 500 satırı gösterilir. Pencere en az 560x380 boyutundadır.
 - Bir dosyanın yerini aynı adlı bir dizin aldıysa index ikisini birden tutamaz. Önce silinen dosyayı, sonra dizindekileri stage etmeniz (geri alırken tersini yapmanız) gerekir. Yanlış sırada git'in hatası gösterilir ve hiçbir şey değişmez.
 - Sparse checkout kullanan bir repoda koninin dışındaki dosyalar da stage edilebilir. `git add` bunu reddeder.
