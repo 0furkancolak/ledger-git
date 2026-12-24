@@ -53,7 +53,7 @@ Geçmişin ilk satırı commit edilmemiş değişikliklerdir. `[x]` stage edilmi
 - Commit mesajı standart girdiden gider. Hook commit'i reddederse çıktısı gösterilir ve mesajınız kaybolmaz.
 - Geçmiş 200'lük sayfalarla, listede ilerledikçe yüklenir.
 - Git arka planda çalışır, aynı anda tek iş yürür. Okumalar 30 saniyeyle, stage, unstage ve commit 10 dakikayla sınırlıdır.
-- İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner.
+- İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner. Terminal penceresi kapanırsa program kendiliğinden sonlanır.
 - Dosya içeriğindeki ve adlardaki kontrol karakterleri kaçışlı yazılır, terminale komut olarak ulaşmaz.
 
 | Dosya | Konu |

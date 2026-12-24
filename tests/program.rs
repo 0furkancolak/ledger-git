@@ -5,19 +5,26 @@ mod common;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::fd::OwnedFd;
+use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex};
-use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
 
 use common::{TestRepository, is_running, recorded_pid, wait_until};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags};
+use rustix::io::{FdFlags, fcntl_setfd};
 use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{LocalModes, Winsize, tcgetattr, tcsetwinsize};
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_git-client");
 const CONTROL_S: &[u8] = b"\x13";
+const SHOW_CURSOR: &str = "\x1b[?25h";
 const LEAVE_ALTERNATE_SCREEN: &str = "\x1b[?1049l";
+
+static STARTING: Mutex<()> = Mutex::new(());
 
 struct Session {
     program: Child,
@@ -25,11 +32,17 @@ struct Session {
     /// Kept open so the terminal settings can still be read after the program ended.
     terminal: OwnedFd,
     output: Arc<Mutex<Vec<u8>>>,
+    is_closed: Arc<AtomicBool>,
+    reader: Option<JoinHandle<()>>,
 }
 
 impl Session {
     fn start(test: &TestRepository) -> Self {
+        // A program started by another test must not inherit the controlling side before it is
+        // marked, or closing it here would not close the terminal.
+        let _start_one_at_a_time = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
         let controller = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY).unwrap();
+        fcntl_setfd(&controller, FdFlags::CLOEXEC).unwrap();
         grantpt(&controller).unwrap();
         unlockpt(&controller).unwrap();
         let name = ptsname(&controller, Vec::new()).unwrap();
@@ -46,8 +59,11 @@ impl Session {
             .spawn()
             .unwrap();
         let keyboard = File::from(controller);
-        let output = collect_output(keyboard.try_clone().unwrap());
-        Self { program, keyboard, terminal, output }
+        let output = Arc::default();
+        let is_closed = Arc::default();
+        let reader =
+            collect_output(keyboard.try_clone().unwrap(), Arc::clone(&output), Arc::clone(&is_closed));
+        Self { program, keyboard, terminal, output, is_closed, reader: Some(reader) }
     }
 
     fn output(&self) -> String {
@@ -62,6 +78,13 @@ impl Session {
         self.keyboard.write_all(keys).unwrap();
     }
 
+    /// Closes the controlling side, as a terminal window does when it is closed.
+    fn close_window(&mut self) {
+        self.is_closed.store(true, Ordering::Relaxed);
+        self.reader.take().unwrap().join().unwrap();
+        self.keyboard = File::open("/dev/null").unwrap();
+    }
+
     fn wait_for_exit(&mut self) -> ExitStatus {
         let mut status = None;
         wait_until("the program ends", || {
@@ -73,6 +96,7 @@ impl Session {
 
     fn assert_terminal_is_restored(&self) {
         self.wait_for(LEAVE_ALTERNATE_SCREEN);
+        assert!(self.output().rfind(SHOW_CURSOR) > self.output().rfind("\x1b[?25l"));
         let modes = tcgetattr(&self.terminal).unwrap().local_modes;
         assert!(modes.contains(LocalModes::ICANON | LocalModes::ECHO));
     }
@@ -86,16 +110,34 @@ impl Drop for Session {
     }
 }
 
-fn collect_output(mut screen: File) -> Arc<Mutex<Vec<u8>>> {
-    let output = Arc::new(Mutex::new(Vec::new()));
-    let collected = Arc::clone(&output);
+fn collect_output(mut screen: File, output: Arc<Mutex<Vec<u8>>>, stop: Arc<AtomicBool>) -> JoinHandle<()> {
+    let pause = Timespec { tv_sec: 0, tv_nsec: 20_000_000 };
     thread::spawn(move || {
         let mut chunk = [0; 4096];
-        while let Ok(count @ 1..) = screen.read(&mut chunk) {
-            collected.lock().unwrap().extend_from_slice(&chunk[..count]);
+        while !stop.load(Ordering::Relaxed) {
+            if poll(&mut [PollFd::new(&screen, PollFlags::IN)], Some(&pause)).unwrap() == 0 {
+                continue;
+            }
+            let Ok(count @ 1..) = screen.read(&mut chunk) else { return };
+            output.lock().unwrap().extend_from_slice(&chunk[..count]);
         }
-    });
-    output
+    })
+}
+
+/// Starts a commit whose hook does not end by itself, and returns the hook's process id.
+fn start_endless_commit(test: &TestRepository) -> (Session, String) {
+    test.install_hook("pre-commit", "sleep 300 & echo $! > .git/pid; wait");
+    test.write("staged.txt", "x\n");
+    test.git(["add", "staged.txt"]);
+    let mut session = Session::start(test);
+    session.wait_for("staged.txt");
+    session.send(b"c");
+    session.wait_for("Ctrl+S");
+    session.send(b"Message");
+    session.send(CONTROL_S);
+    let pid_file = test.file(".git/pid");
+    wait_until("the hook runs", || recorded_pid(&pid_file).is_some());
+    (session, recorded_pid(&pid_file).unwrap())
 }
 
 #[test]
@@ -121,23 +163,23 @@ fn commits_through_the_terminal_and_restores_it() {
 #[test]
 fn a_termination_signal_stops_git_and_restores_the_terminal() {
     let test = TestRepository::empty();
-    test.install_hook("pre-commit", "sleep 300 & echo $! > .git/pid; wait");
-    test.write("staged.txt", "x\n");
-    test.git(["add", "staged.txt"]);
-    let mut session = Session::start(&test);
-    session.wait_for("staged.txt");
-    session.send(b"c");
-    session.wait_for("Ctrl+S");
-    session.send(b"Message");
-    session.send(CONTROL_S);
-    let pid_file = test.file(".git/pid");
-    wait_until("the hook runs", || recorded_pid(&pid_file).is_some());
-
+    let (mut session, hook) = start_endless_commit(&test);
     kill_process(Pid::from_child(&session.program), Signal::TERM).unwrap();
     assert!(session.wait_for_exit().success());
     session.assert_terminal_is_restored();
-    let hook = recorded_pid(&pid_file).unwrap();
     wait_until("the hook is gone", || !is_running(&hook));
+    assert_eq!(test.commit_count(), 0);
+}
+
+#[test]
+fn closing_the_window_stops_the_program_and_git() {
+    let test = TestRepository::empty();
+    let (mut session, hook) = start_endless_commit(&test);
+    session.close_window();
+    // The exit code matters little here, a crash would.
+    assert_eq!(session.wait_for_exit().signal(), None);
+    wait_until("the hook is gone", || !is_running(&hook));
+    assert!(!test.file(".git/index.lock").exists());
     assert_eq!(test.commit_count(), 0);
 }
 

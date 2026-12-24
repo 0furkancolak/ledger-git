@@ -1,3 +1,4 @@
+use std::io::{self, Write};
 use std::process::ExitCode;
 
 use git_client::cli::{self, Invocation};
@@ -20,7 +21,8 @@ fn main() -> ExitCode {
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("git-client: {error}");
+            // `eprintln!` would panic if the terminal window was closed.
+            let _ = writeln!(io::stderr(), "git-client: {error}");
             ExitCode::FAILURE
         }
     }
