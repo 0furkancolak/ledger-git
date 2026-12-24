@@ -4,9 +4,10 @@ use super::*;
 
 #[test]
 fn splits_commits_into_fields() {
-    let commits =
-        parse_commits(b"id1\0i1\0id2 id3\0Ada\0today\0HEAD -> main\0First\0id2\0i2\0\0Can\0now\0\0\0")
-            .unwrap();
+    let commits = parse_commits(
+        b"id1\0i1\0id2 id3\0Ada\0today\01800000000\0HEAD -> main\0First\0id2\0i2\0\0Can\0now\0\0\0\0",
+    )
+    .unwrap();
     assert_eq!(commits.len(), 2);
     assert_eq!(commits[0].refs, "HEAD -> main");
     assert_eq!(commits[0].parents, ["id2", "id3"]);

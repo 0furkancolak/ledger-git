@@ -13,9 +13,9 @@ mod tests;
 
 pub const PAGE_SIZE: usize = 200;
 
-/// Id, short id, parents, author, date, refs and subject, each terminated by NUL.
-const COMMIT_FORMAT: &str = "--format=%H%x00%h%x00%P%x00%an%x00%ad%x00%D%x00%s";
-const COMMIT_FIELDS: usize = 7;
+/// Id, short id, parents, author, date, seconds since 1970, refs and subject, each terminated by NUL.
+const COMMIT_FORMAT: &str = "--format=%H%x00%h%x00%P%x00%an%x00%ad%x00%at%x00%D%x00%s";
+const COMMIT_FIELDS: usize = 8;
 
 /// How many of the newest matches a search shows for each kind of match.
 pub const SEARCH_LIMIT: usize = 1000;
@@ -30,6 +30,8 @@ pub struct Commit {
     pub parents: Vec<String>,
     pub author: String,
     pub date: String,
+    /// When it was written, in seconds since 1970. A damaged commit may lack it.
+    pub timestamp: Option<i64>,
     /// Branches and tags that point here, as git words them.
     pub refs: String,
     pub subject: String,
@@ -145,10 +147,11 @@ fn parse_commits(output: &[u8]) -> Result<Vec<Commit>, GitError> {
 }
 
 fn commit_from_fields(fields: &[&[u8]; COMMIT_FIELDS]) -> Commit {
-    let [id, short_id, parents, author, date, refs, subject] =
+    let [id, short_id, parents, author, date, timestamp, refs, subject] =
         fields.map(|field| String::from_utf8_lossy(field).into_owned());
     let parents = parents.split_whitespace().map(str::to_owned).collect();
-    Commit { id, short_id, parents, author, date, refs, subject }
+    let timestamp = timestamp.parse().ok();
+    Commit { id, short_id, parents, author, date, timestamp, refs, subject }
 }
 
 fn parse_files(output: &[u8]) -> Result<Vec<FileChange>, GitError> {

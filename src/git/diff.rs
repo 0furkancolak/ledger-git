@@ -12,8 +12,11 @@ use super::{
 use crate::process::{self, CancelToken, Completeness, Output, Overflow, Request};
 use crate::text;
 
+mod numbers;
 #[cfg(test)]
 mod tests;
+
+pub use numbers::LineNumbers;
 
 /// `git diff --no-index` reports "files differ" with this exit code.
 const FILES_DIFFER: i32 = 1;
@@ -78,6 +81,12 @@ pub struct Diff {
     pub hunks: Vec<Hunk>,
     /// The position of the line with the most characters.
     pub longest_line: usize,
+    /// For each of the lines.
+    pub numbers: Vec<LineNumbers>,
+    /// The first line that is not a header. A diff of headers only counts as content.
+    pub content_start: usize,
+    /// The position of the longest line from `content_start` on.
+    pub longest_content_line: usize,
 }
 
 impl Diff {
@@ -86,9 +95,23 @@ impl Diff {
     }
 
     fn new(lines: Vec<DiffLine>, hunks: Vec<Hunk>) -> Self {
-        let longest = lines.iter().enumerate().max_by_key(|(_, line)| line.text.chars().count());
-        let longest_line = longest.map_or(0, |(index, _)| index);
-        Self { lines, hunks, longest_line }
+        let content_start = lines.iter().position(|line| !line.is_header()).unwrap_or(0);
+        Self {
+            longest_line: longest_line(&lines, 0),
+            longest_content_line: longest_line(&lines, content_start),
+            numbers: numbers::number_lines(&lines),
+            content_start,
+            lines,
+            hunks,
+        }
+    }
+
+    /// The explanation, when there are no changes to show.
+    pub fn as_note(&self) -> Option<&str> {
+        match self.lines.as_slice() {
+            [line] if line.kind == LineKind::Note => Some(&line.text),
+            _ => None,
+        }
     }
 
     /// Which hunk a line belongs to.
@@ -97,6 +120,12 @@ impl Diff {
         let index = following.checked_sub(1)?;
         (line - self.hunks[index].first_line < self.hunks[index].line_count).then_some(index)
     }
+}
+
+fn longest_line(lines: &[DiffLine], start: usize) -> usize {
+    let candidates = lines.iter().enumerate().skip(start);
+    let longest = candidates.max_by_key(|(_, line)| line.text.chars().count());
+    longest.map_or(0, |(index, _)| index)
 }
 
 impl Deref for Diff {

@@ -22,10 +22,11 @@ pub mod history;
 mod job;
 mod keys;
 pub mod message;
+pub mod page;
 mod refresh;
 
 use cursor::{Cursor, Scroll};
-use files::{DiffView, FileEntry, Files, working_tree_entries};
+use files::{DiffView, FileEntry, FileOrder, Files, working_tree_entries};
 use history::{History, Paging, Source};
 use job::{Action, Findings, Job, LookReason, RunningJob};
 use message::MessageEditor;
@@ -87,8 +88,11 @@ pub struct App {
     pub notice: String,
     /// The whole message of the selected commit, once it has been read.
     pub commit_message: Option<String>,
+    pub file_order: FileOrder,
     /// The last history row on the screen, for a view that scrolls without selecting.
     pub last_visible_commit: usize,
+    /// Whether the repository has been read at least once.
+    has_looked: bool,
     query: Option<String>,
     outdated: Outdated,
     /// Everything is read again, even what does not seem to have changed.
@@ -115,7 +119,9 @@ impl App {
             search_input: MessageEditor::default(),
             notice: String::new(),
             commit_message: None,
+            file_order: FileOrder::ByPath,
             last_visible_commit: 0,
+            has_looked: false,
             query: None,
             outdated: Outdated { repository: true, ..Outdated::default() },
             is_reloading: false,
@@ -141,6 +147,11 @@ impl App {
     pub fn branch_label(&self) -> &str {
         // Git itself writes a detached HEAD as `(detached)`.
         self.snapshot.tree.branch.trim_matches(['(', ')'])
+    }
+
+    /// Before this, an empty list does not mean that there is nothing.
+    pub fn has_looked(&self) -> bool {
+        self.has_looked
     }
 
     pub fn query(&self) -> Option<&str> {
@@ -298,12 +309,13 @@ impl App {
     fn apply_snapshot(&mut self, snapshot: Snapshot) {
         let have_refs_changed = snapshot.refs != self.snapshot.refs;
         self.snapshot = snapshot;
+        self.has_looked = true;
         let source = self.wanted_source();
         if std::mem::take(&mut self.is_reloading) || have_refs_changed || source != *self.history.source() {
             self.history.restart_from(source);
         }
         if self.history.is_working_tree_selected() {
-            self.show_files(working_tree_entries(&self.snapshot.tree));
+            self.show_files(working_tree_entries(&self.snapshot.tree, self.file_order));
         }
     }
 
@@ -341,7 +353,7 @@ impl App {
 
     fn show_files(&mut self, entries: Vec<FileEntry>) {
         let previous = self.files.selected().cloned();
-        self.files.replace(entries);
+        self.files.replace(entries, self.file_order);
         if self.files.selected() == previous.as_ref() {
             // The file may have been edited; its old diff stays until the new one is read.
             self.outdated.diff = true;
@@ -363,7 +375,7 @@ impl App {
         self.reset_diff();
         self.cancel_running(|job| matches!(job, Job::ReadCommitDetails { .. }));
         if self.history.is_working_tree_selected() {
-            self.files.replace(working_tree_entries(&self.snapshot.tree));
+            self.files.replace(working_tree_entries(&self.snapshot.tree, self.file_order), self.file_order);
         } else {
             self.outdated.commit_details = true;
         }

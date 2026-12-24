@@ -22,30 +22,59 @@ impl Files {
         self.entries.get(self.cursor.selected())
     }
 
-    /// Keeps the selected file if it is still listed, otherwise the selected position. A file
-    /// that was just staged or unstaged is still the same file.
-    pub(super) fn replace(&mut self, entries: Vec<FileEntry>) {
-        let same_file = self.selected().and_then(|selected| {
-            let has_same_path = |entry: &FileEntry| entry.change.path == selected.change.path;
-            entries
-                .iter()
-                .position(|entry| has_same_path(entry) && entry.comparison == selected.comparison)
-                .or_else(|| entries.iter().position(has_same_path))
+    /// Keeps the selected file if it is still listed, otherwise the selected position.
+    pub(super) fn replace(&mut self, entries: Vec<FileEntry>, order: FileOrder) {
+        let row = self.selected().and_then(|selected| {
+            let is_same = |entry: &FileEntry| {
+                entry.change.path == selected.change.path && entry.comparison == selected.comparison
+            };
+            entries.iter().position(is_same).or_else(|| match order {
+                FileOrder::ByPath => {
+                    entries.iter().position(|entry| entry.change.path == selected.change.path)
+                }
+                FileOrder::ByState => self.neighbour(&entries, &selected.comparison),
+            })
         });
         self.entries = entries;
-        self.cursor.select(same_file.unwrap_or(self.cursor.selected()), self.entries.len());
+        self.cursor.select(row.unwrap_or(self.cursor.selected()), self.entries.len());
+    }
+
+    /// The file that took the place of the selected one in its group, or the last of the group.
+    fn neighbour(&self, entries: &[FileEntry], group: &Comparison) -> Option<usize> {
+        let is_in_group = |entry: &FileEntry| entry.comparison == *group;
+        let first = entries.iter().position(is_in_group)?;
+        let last = entries.iter().rposition(is_in_group)?;
+        let first_before = self.entries.iter().position(is_in_group)?;
+        let position_in_group = self.cursor.selected() - first_before;
+        Some((first + position_in_group).min(last))
     }
 }
 
-/// Sorted by path, so a file keeps its place when it is staged or unstaged.
-pub(super) fn working_tree_entries(tree: &WorkingTree) -> Vec<FileEntry> {
+/// How the uncommitted changes are listed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileOrder {
+    /// A file keeps its place when it is staged or unstaged.
+    ByPath,
+    /// First everything that is not staged, then what is. The selection stays in its group, so
+    /// one file after the other can be staged.
+    ByState,
+}
+
+pub(super) fn working_tree_entries(tree: &WorkingTree, order: FileOrder) -> Vec<FileEntry> {
     let unstaged = tree.unstaged.iter().map(|change| (Comparison::IndexToWorkTree, change));
     let staged = tree.staged.iter().map(|change| (Comparison::HeadToIndex, change));
     let mut entries: Vec<_> = unstaged
         .chain(staged)
         .map(|(comparison, change)| FileEntry { comparison, change: change.clone() })
         .collect();
-    entries.sort_by(|a, b| a.change.path.cmp(&b.change.path));
+    let is_staged = |entry: &FileEntry| entry.comparison == Comparison::HeadToIndex;
+    entries.sort_by(|a, b| {
+        let by_path = a.change.path.cmp(&b.change.path);
+        match order {
+            FileOrder::ByPath => by_path,
+            FileOrder::ByState => is_staged(a).cmp(&is_staged(b)).then(by_path),
+        }
+    });
     entries
 }
 

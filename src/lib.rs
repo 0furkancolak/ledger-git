@@ -7,6 +7,7 @@ pub mod git;
 #[cfg(feature = "gui")]
 pub mod gui;
 pub mod process;
+pub mod relative_time;
 mod signals;
 pub mod terminal;
 mod text;

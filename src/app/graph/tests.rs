@@ -7,6 +7,7 @@ fn commit(id: &str, parents: &[&str]) -> Commit {
         parents: parents.iter().map(|parent| (*parent).to_owned()).collect(),
         author: String::new(),
         date: String::new(),
+        timestamp: None,
         refs: String::new(),
         subject: String::new(),
     }
