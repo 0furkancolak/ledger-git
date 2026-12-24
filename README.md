@@ -71,7 +71,7 @@ Dosyalar yola göre sıralıdır. Stage veya unstage edilen dosya yerinde kalır
 Pencerede aynı tuşlar geçerlidir, her işi fareyle de yapabilirsiniz. Farkları:
 
 - Geçmiş bütün dallarla ve dal grafiğiyle açılır. Seçili commit'in mesajı dosyaların üstünde durur.
-- Commit mesajı her zaman görünen, çok satırlı bir alandır. `Ctrl+S` veya `Ctrl+Enter` commit atar.
+- Commit mesajı, "Uncommitted changes" satırı seçiliyken dosyaların altında duran çok satırlı bir alandır. `Ctrl+S` veya `Ctrl+Enter` commit atar, alan görünmüyorken atmaz.
 - Parçaların başında "Stage" veya "Unstage" düğmesi, yerel dalların üzerine gelince "Switch" düğmesi çıkar.
 - `Ctrl+F` aramaya götürür. `Ctrl+Q`, `Ctrl+W` ve pencereyi kapatmak programdan çıkar, süren git işlemini durdurur. macOS'ta bu kısayollarda `Ctrl` yerine `⌘` kullanılır. `Ctrl+C` pencerede çıkış yapmaz.
 - Açık veya koyu tema sisteme uyar, sağ üstteki düğmeyle değiştirebilirsiniz.

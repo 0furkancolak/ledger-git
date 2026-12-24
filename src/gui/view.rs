@@ -231,6 +231,12 @@ impl MainView {
     }
 
     pub fn commit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let is_message_visible =
+            self.app.dialog == Dialog::None && self.app.history.cursor.selected() == WORKING_TREE_ROW;
+        // A shortcut must not commit with a message that is out of sight.
+        if !is_message_visible {
+            return;
+        }
         if self.app.commit() {
             self.focus.focus(window, cx);
         }
