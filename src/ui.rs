@@ -6,7 +6,9 @@ use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Paragraph};
 
-use crate::app::{App, Dialog, DiffView, FileEntry, Files, History, Paging, Panel};
+use crate::app::files::{DiffView, FileEntry, Files};
+use crate::app::history::{History, Paging};
+use crate::app::{App, Dialog, Panel, Scope};
 use crate::git::ChangeKind;
 use crate::git::diff::{Comparison, DiffLine, LineKind};
 use crate::git::history::Commit;
@@ -14,7 +16,7 @@ use crate::text::{printable, printable_path};
 
 mod dialogs;
 
-const KEY_HELP: &str = "Tab panel  ↑↓ move  ←→ pan  Space stage  c commit  r reload  Esc cancel";
+const KEY_HELP: &str = "Tab panel  ↑↓ move  Space stage  c commit  / search  ? help  Esc cancel";
 const QUIT_HELP: &str = "  q quit";
 
 pub fn draw(frame: &mut Frame, app: &mut App) {
@@ -33,6 +35,17 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     match &mut app.dialog {
         Dialog::None => {}
         Dialog::CommitMessage => dialogs::draw_commit_message(frame, &app.message),
+        Dialog::Search => dialogs::draw_search(frame, &app.search_input),
+        Dialog::Branches(cursor) => dialogs::draw_branches(frame, &app.snapshot.refs, cursor),
+        Dialog::CommitDetails(scroll) => {
+            dialogs::draw_commit_details(
+                frame,
+                app.history.selected_commit(),
+                app.commit_message.as_deref(),
+                scroll,
+            );
+        }
+        Dialog::Help(scroll) => dialogs::draw_help(frame, scroll),
         Dialog::Error { explanation, scroll } => dialogs::draw_error(frame, explanation, scroll),
     }
 }
@@ -47,14 +60,8 @@ fn draw_panel(frame: &mut Frame, area: Rect, title: String, is_focused: bool) ->
 }
 
 fn draw_history(frame: &mut Frame, area: Rect, app: &mut App) {
-    let title = format!(
-        "{} ({})",
-        printable_path(app.repository_root().file_name().unwrap_or_default().as_ref()),
-        // Git itself writes a detached HEAD as `(detached)`.
-        printable(app.working_tree.branch.trim_matches(['(', ')']))
-    );
-    let inner = draw_panel(frame, area, title, app.focus == Panel::History);
-    let change_count = app.working_tree.unstaged.len() + app.working_tree.staged.len();
+    let inner = draw_panel(frame, area, history_title(app), app.focus == Panel::History);
+    let change_count = app.snapshot.tree.change_count();
     let history = &mut app.history;
     let rows = history.cursor.visible_rows(inner.height.into(), history.row_count());
     let selected = history.cursor.selected();
@@ -67,6 +74,18 @@ fn draw_history(frame: &mut Frame, area: Rect, app: &mut App) {
     });
     frame.render_widget(Paragraph::new(lines.collect::<Vec<_>>()), inner);
     draw_loaded_count(frame, area, history);
+}
+
+fn history_title(app: &App) -> String {
+    let directory = printable_path(app.repository_root().file_name().unwrap_or_default().as_ref());
+    let mut title = format!("{directory} ({})", printable(app.branch_label()));
+    if app.scope == Scope::AllBranches {
+        title.push_str(", all branches");
+    }
+    if let Some(query) = app.query() {
+        title.push_str(&format!(", search: {}", printable(query)));
+    }
+    title
 }
 
 /// Shows on the lower border how many commits are loaded, and whether there are more.
@@ -138,11 +157,16 @@ fn kind_mark(kind: ChangeKind) -> (&'static str, Color) {
 fn draw_diff(frame: &mut Frame, area: Rect, diff: &mut DiffView, file: Option<String>, focus: Panel) {
     let title = file.as_deref().unwrap_or("Diff").to_owned();
     let inner = draw_panel(frame, area, title, focus == Panel::Diff);
-    match &diff.lines {
-        Some(lines) => {
-            let rows = diff.scroll.visible_rows(inner.height.into(), lines.len());
-            let visible: Vec<_> =
-                lines[rows].iter().map(|line| diff_line(line, diff.first_column, inner.width)).collect();
+    let selected_line = diff.selected_hunk_line().filter(|_| focus == Panel::Diff);
+    match &diff.content {
+        Some(content) => {
+            let rows = diff.scroll.visible_rows(inner.height.into(), content.lines.len());
+            let visible: Vec<_> = rows
+                .map(|row| {
+                    let line = diff_line(&content.lines[row], diff.first_column, inner.width);
+                    highlight(line, Some(row) == selected_line, true)
+                })
+                .collect();
             frame.render_widget(Paragraph::new(visible), inner);
         }
         None if file.is_some() => frame.render_widget(Line::from("Loading…").dim(), inner),

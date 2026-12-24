@@ -15,7 +15,7 @@ pub enum Movement {
     Last,
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cursor {
     selected: usize,
     first_visible: usize,
@@ -65,6 +65,10 @@ impl Scroll {
     /// Shows the last rows, however many there turn out to be.
     pub fn at_end() -> Self {
         Self { first_visible: usize::MAX, height: 0 }
+    }
+
+    pub fn show_from(&mut self, row: usize) {
+        self.first_visible = row;
     }
 
     /// Moves when the row count is known only while drawing, which then corrects the position.

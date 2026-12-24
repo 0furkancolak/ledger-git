@@ -6,13 +6,12 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use super::{
-    ACTION_TIMEOUT, ChangeKind, FileChange, GitError, LIST_LIMIT, MESSAGE_LIMIT, Repository, command_in,
-    ensure_success, nul_terminated, read_list, status,
+    ACTION_TIMEOUT, ChangeKind, FileChange, GitError, MESSAGE_LIMIT, Repository, command_in, nul_terminated,
+    read_list, run_action, status,
 };
-use crate::process::{self, CancelToken, Overflow, Request};
+use crate::process::CancelToken;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CommitOutcome {
@@ -39,7 +38,7 @@ impl Repository {
         let path: PathBuf = change.path.components().collect();
         // `--remove` accepts a file that was deleted after it was listed.
         command.args(["update-index", "--add", "--remove", "--"]).arg(path);
-        run_action(&mut command, None, cancel)
+        run_action(&mut command, None, ACTION_TIMEOUT, cancel)
     }
 
     pub fn unstage(&self, change: &FileChange, cancel: &CancelToken) -> Result<(), GitError> {
@@ -59,7 +58,7 @@ impl Repository {
         let mut command = self.command();
         // Without this variable a signing program cannot draw its prompt over the screen.
         command.env_remove("GPG_TTY").args(["commit", "--quiet", "--file=-"]);
-        match run_action(&mut command, Some(message.as_bytes().to_vec()), cancel) {
+        match run_action(&mut command, Some(message.as_bytes().to_vec()), ACTION_TIMEOUT, cancel) {
             Ok(()) => Ok(CommitOutcome::Completed),
             // The cancelled token would stop this check as well, so it gets a new one.
             Err(GitError::Process(_)) if self.head(&CancelToken::default())? != head_before => {
@@ -91,13 +90,13 @@ impl Repository {
         let mut command = self.command();
         // Without `--replace` git refuses to drop other staged files that are in the way.
         command.args(["update-index", "--add", "--cacheinfo"]).arg(entry.as_cache_info(path));
-        run_action(&mut command, None, cancel)
+        run_action(&mut command, None, ACTION_TIMEOUT, cancel)
     }
 
     fn remove_from_index(&self, path: &Path, cancel: &CancelToken) -> Result<(), GitError> {
         let mut command = self.command();
         command.args(["update-index", "--force-remove", "--"]).arg(path);
-        run_action(&mut command, None, cancel)
+        run_action(&mut command, None, ACTION_TIMEOUT, cancel)
     }
 
     fn head_entry(&self, path: &Path, cancel: &CancelToken) -> Result<Option<TreeEntry>, GitError> {
@@ -141,14 +140,4 @@ impl TreeEntry {
         info.push(path);
         info
     }
-}
-
-fn run_action(command: &mut Command, stdin: Option<Vec<u8>>, cancel: &CancelToken) -> Result<(), GitError> {
-    let request = Request {
-        stdin,
-        timeout: ACTION_TIMEOUT,
-        output_limit: LIST_LIMIT,
-        overflow: Overflow::DiscardExcess,
-    };
-    ensure_success(&process::run(command, request, cancel)?)
 }

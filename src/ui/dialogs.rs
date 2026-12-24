@@ -6,13 +6,36 @@ use ratatui::style::{Color, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph};
 
-use crate::app::cursor::Scroll;
+use crate::app::cursor::{Cursor, Scroll};
 use crate::app::message::MessageEditor;
-use crate::text::printable_line;
+use crate::git::branches::Refs;
+use crate::git::history::Commit;
+use crate::text::{printable, printable_line};
 
 const WIDTH: u16 = 76;
 const MESSAGE_HEIGHT: u16 = 12;
-const ERROR_HEIGHT: u16 = 16;
+const TEXT_HEIGHT: u16 = 18;
+const SEARCH_HEIGHT: u16 = 3;
+const TEXT_KEYS: &str = " ↑↓ scroll  Any other key closes ";
+
+const HELP: &str = "\
+Tab, Shift+Tab     Go to the next or previous panel
+↑ ↓, j k           Select a row, or scroll the diff
+PgUp PgDn, g G     Move by a page, or to the first or last row
+← →, h l           Scroll the diff sideways
+
+Space, s, u        Files panel: toggle, stage or unstage the file
+Space, s, u        Diff panel: toggle, stage or unstage the marked hunk
+n, p               Diff panel: next or previous hunk
+c                  Write a commit message, Ctrl+S commits
+
+/                  Search by message, author or commit id
+a                  Show the current branch or all branches
+m                  Show the whole message of the selected commit
+b                  Switch to another local branch
+r                  Read everything again
+Esc                Cancel the running work, or leave the search
+q, Ctrl+C          Quit";
 
 pub fn draw_commit_message(frame: &mut Frame, message: &MessageEditor) {
     let inner =
@@ -32,13 +55,59 @@ pub fn draw_commit_message(frame: &mut Frame, message: &MessageEditor) {
     }
 }
 
+pub fn draw_search(frame: &mut Frame, input: &MessageEditor) {
+    let title = " Search messages, authors and commit ids ";
+    let inner = draw_window(frame, title, " Enter search  Esc close ", Color::Cyan, SEARCH_HEIGHT);
+    let (_, before_cursor) = input.cursor_position();
+    let cursor_column = Line::from(before_cursor).width() as u16;
+    let first_column = (cursor_column + 1).saturating_sub(inner.width);
+    frame.render_widget(Paragraph::new(input.text()).scroll((0, first_column)), inner);
+    if !inner.is_empty() {
+        frame.set_cursor_position(Position::new(inner.x + cursor_column - first_column, inner.y));
+    }
+}
+
+pub fn draw_branches(frame: &mut Frame, refs: &Refs, cursor: &mut Cursor) {
+    let keys = " Enter switch  Esc close ";
+    let inner = draw_window(frame, " Branches ", keys, Color::Cyan, TEXT_HEIGHT);
+    let branches: Vec<_> = refs.local_branches().collect();
+    if branches.is_empty() {
+        frame.render_widget(Line::from("There are no branches yet").dim(), inner);
+        return;
+    }
+    let rows = cursor.visible_rows(inner.height.into(), branches.len());
+    let lines = rows.map(|row| {
+        let mark = if branches[row].is_current { "* " } else { "  " };
+        let line = Line::from(format!("{mark}{}", printable(&branches[row].name)));
+        if row == cursor.selected() { line.reversed() } else { line }
+    });
+    frame.render_widget(Paragraph::new(lines.collect::<Vec<_>>()), inner);
+}
+
+pub fn draw_commit_details(
+    frame: &mut Frame,
+    commit: Option<&Commit>,
+    message: Option<&str>,
+    scroll: &mut Scroll,
+) {
+    let Some(commit) = commit else { return };
+    let message = message.unwrap_or("Loading…");
+    let text = format!("commit {}\nAuthor: {}\nDate: {}\n\n{message}", commit.id, commit.author, commit.date);
+    draw_text(frame, " Commit ", Color::Cyan, &text, scroll);
+}
+
+pub fn draw_help(frame: &mut Frame, scroll: &mut Scroll) {
+    draw_text(frame, " Keys ", Color::Cyan, HELP, scroll);
+}
+
 pub fn draw_error(frame: &mut Frame, explanation: &str, scroll: &mut Scroll) {
-    let keys = " ↑↓ scroll  Any other key closes ";
-    let inner = draw_window(frame, " Error ", keys, Color::Red, ERROR_HEIGHT);
-    let rows: Vec<String> = explanation
-        .lines()
-        .flat_map(|line| wrapped(&printable_line(line.as_bytes()), inner.width.into()))
-        .collect();
+    draw_text(frame, " Error ", Color::Red, explanation, scroll);
+}
+
+fn draw_text(frame: &mut Frame, title: &str, color: Color, text: &str, scroll: &mut Scroll) {
+    let inner = draw_window(frame, title, TEXT_KEYS, color, TEXT_HEIGHT);
+    let rows: Vec<String> =
+        text.lines().flat_map(|line| wrapped(&printable_line(line.as_bytes()), inner.width.into())).collect();
     let visible = scroll.visible_rows(inner.height.into(), rows.len());
     let lines: Vec<_> = rows[visible].iter().map(|row| Line::from(row.as_str())).collect();
     frame.render_widget(Paragraph::new(lines), inner);

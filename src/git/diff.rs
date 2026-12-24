@@ -1,6 +1,7 @@
 //! Diffs as classified lines, ready to be coloured.
 
 use std::ffi::{OsStr, OsString};
+use std::ops::Deref;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::process::Command;
@@ -49,6 +50,46 @@ impl DiffLine {
     pub(crate) fn note(text: impl Into<String>) -> Self {
         Self { kind: LineKind::Note, text: text.into() }
     }
+
+    pub fn is_header(&self) -> bool {
+        self.kind == LineKind::Header
+    }
+}
+
+/// A block of changed lines that can be staged on its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hunk {
+    /// Where its `@@` line is among `Diff::lines`.
+    pub first_line: usize,
+    pub line_count: usize,
+    /// The original bytes, from the `@@` line to the end.
+    patch: Vec<u8>,
+}
+
+impl Hunk {
+    pub(super) fn patch(&self) -> &[u8] {
+        &self.patch
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Diff {
+    pub lines: Vec<DiffLine>,
+    pub hunks: Vec<Hunk>,
+}
+
+impl Diff {
+    pub(crate) fn note(text: impl Into<String>) -> Self {
+        Self { lines: vec![DiffLine::note(text)], hunks: Vec::new() }
+    }
+}
+
+impl Deref for Diff {
+    type Target = [DiffLine];
+
+    fn deref(&self) -> &[DiffLine] {
+        &self.lines
+    }
 }
 
 impl Repository {
@@ -57,7 +98,7 @@ impl Repository {
         comparison: &Comparison,
         change: &FileChange,
         cancel: &CancelToken,
-    ) -> Result<Vec<DiffLine>, GitError> {
+    ) -> Result<Diff, GitError> {
         match comparison {
             Comparison::Commit { id } => {
                 let mut command = self.commit_diff_command();
@@ -87,19 +128,21 @@ impl Repository {
             "--no-textconv",
             "--submodule=short",
             "--find-renames",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
         ]);
         command
     }
 
     /// Git has nothing to compare an untracked file with, so it is compared with an empty one.
-    fn untracked_diff(&self, change: &FileChange, cancel: &CancelToken) -> Result<Vec<DiffLine>, GitError> {
+    fn untracked_diff(&self, change: &FileChange, cancel: &CancelToken) -> Result<Diff, GitError> {
         let file = self.root().join(&change.path);
         if change.path.as_os_str().as_encoded_bytes().ends_with(b"/") {
-            return Ok(vec![DiffLine::note("Another git repository")]);
+            return Ok(Diff::note("Another git repository"));
         }
         // `--no-index` would follow a link to a directory instead of showing the link.
         if let Ok(target) = file.read_link() {
-            return Ok(vec![DiffLine::note(format!("Symbolic link to {}", text::printable_path(&target)))]);
+            return Ok(Diff::note(format!("Symbolic link to {}", text::printable_path(&target))));
         }
         let mut command = self.diff_command();
         command.args(["--no-index", "--", "/dev/null"]);
@@ -114,7 +157,7 @@ impl Repository {
         if !differs {
             ensure_diff_succeeded(&output)?;
         }
-        Ok(lines_of(&output))
+        Ok(parse(&output))
     }
 }
 
@@ -153,10 +196,10 @@ fn pathspec(magic: &[u8], path: &Path, suffix: &[u8]) -> OsString {
     OsString::from_vec([magic, path.as_os_str().as_bytes(), suffix].concat())
 }
 
-fn read_diff(command: &mut Command, cancel: &CancelToken) -> Result<Vec<DiffLine>, GitError> {
+fn read_diff(command: &mut Command, cancel: &CancelToken) -> Result<Diff, GitError> {
     let output = run_diff(command, cancel)?;
     ensure_diff_succeeded(&output)?;
-    Ok(lines_of(&output))
+    Ok(parse(&output))
 }
 
 fn run_diff(command: &mut Command, cancel: &CancelToken) -> Result<Output, GitError> {
@@ -174,15 +217,38 @@ fn ensure_diff_succeeded(output: &Output) -> Result<(), GitError> {
     if output.stdout_completeness == Completeness::Truncated { Ok(()) } else { ensure_success(output) }
 }
 
-fn lines_of(output: &Output) -> Vec<DiffLine> {
+fn parse(output: &Output) -> Diff {
     let mut lines = classify(&output.stdout);
+    let mut hunks = split_hunks(&output.stdout);
     if lines.is_empty() {
         lines.push(DiffLine::note("No differences in content"));
     }
     if output.stdout_completeness != Completeness::Complete {
+        // The last one may have lost its end.
+        hunks.pop();
         lines.push(DiffLine::note("The rest of this diff is not shown"));
     }
-    lines
+    Diff { lines, hunks }
+}
+
+/// Finds the hunks of an ordinary diff. The diff of a conflict has none that could be applied.
+fn split_hunks(patch: &[u8]) -> Vec<Hunk> {
+    let mut hunks: Vec<Hunk> = Vec::new();
+    let mut section = Section::Header;
+    for (index, line) in patch.split_inclusive(|byte| *byte == b'\n').enumerate() {
+        section = section.after(line);
+        if !matches!(section, Section::Hunk { marker_columns: 1 }) {
+            continue;
+        }
+        if line.starts_with(b"@@") {
+            hunks.push(Hunk { first_line: index, line_count: 0, patch: Vec::new() });
+        }
+        if let Some(hunk) = hunks.last_mut() {
+            hunk.line_count += 1;
+            hunk.patch.extend_from_slice(line);
+        }
+    }
+    hunks
 }
 
 fn classify(patch: &[u8]) -> Vec<DiffLine> {

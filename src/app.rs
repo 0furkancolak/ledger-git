@@ -1,31 +1,36 @@
-//! What the screen shows, and which git work is needed to keep it true.
+//! What is shown, and which git work is needed to keep it true. The terminal screen and the
+//! window both draw this state and pass on what the user does.
 //!
 //! One job runs at a time. Changes to the state only mark parts as outdated;
 //! `App::advance` then picks the next job, so moving quickly through a list
 //! never builds up a queue of diffs nobody will look at.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 
 use crate::git::actions::CommitOutcome;
-use crate::git::diff::{Comparison, DiffLine};
-use crate::git::history::{Commit, PAGE_SIZE};
-use crate::git::status::WorkingTree;
+use crate::git::branches::Branch;
+use crate::git::diff::{Comparison, Diff, Hunk};
+use crate::git::history::Commit;
+use crate::git::snapshot::Snapshot;
 use crate::git::{FileChange, GitError, Repository};
 
 pub mod cursor;
+pub mod files;
+pub mod graph;
+pub mod history;
 mod job;
 mod keys;
 pub mod message;
+mod refresh;
 
 use cursor::{Cursor, Scroll};
-use job::{Action, Findings, Job, RunningJob};
+use files::{DiffView, FileEntry, Files, working_tree_entries};
+use history::{History, Paging, Source};
+use job::{Action, Findings, Job, LookReason, RunningJob};
 use message::MessageEditor;
+use refresh::RefreshTimer;
 
-/// The next page is read when the selection gets this close to the last loaded commit.
-const PAGE_MARGIN: usize = 50;
-/// The first history row stands for the uncommitted changes.
-const WORKING_TREE_ROW: usize = 0;
 const KEY_IGNORED: &str = "Key ignored, the previous action was still running";
 const WAIT_FOR_ACTION: &str = "An action is running; press Esc to cancel it";
 
@@ -41,138 +46,29 @@ pub enum Panel {
 pub enum Dialog {
     None,
     CommitMessage,
-    Error { explanation: String, scroll: Scroll },
+    Search,
+    Branches(Cursor),
+    /// The whole message of the selected commit.
+    CommitDetails(Scroll),
+    Help(Scroll),
+    Error {
+        explanation: String,
+        scroll: Scroll,
+    },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileEntry {
-    pub comparison: Comparison,
-    pub change: FileChange,
-}
-
+/// Which branches the history starts from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Paging {
-    /// The listed commits are read again from the start, and stay listed until then.
-    Outdated,
-    MoreToLoad,
-    AllLoaded,
-    /// Loading failed or was cancelled; reloading tries again.
-    Stopped,
-}
-
-pub struct History {
-    head: Option<String>,
-    pub commits: Vec<Commit>,
-    pub paging: Paging,
-    pub cursor: Cursor,
-}
-
-impl History {
-    fn empty() -> Self {
-        Self { head: None, commits: Vec::new(), paging: Paging::AllLoaded, cursor: Cursor::default() }
-    }
-
-    fn restart_from(&mut self, head: Option<String>) {
-        if head.is_none() {
-            *self = Self::empty();
-        } else {
-            self.head = head;
-            self.paging = Paging::Outdated;
-        }
-    }
-
-    pub fn row_count(&self) -> usize {
-        self.commits.len() + 1
-    }
-
-    pub fn selected_commit(&self) -> Option<&Commit> {
-        self.commits.get(self.cursor.selected().checked_sub(1)?)
-    }
-
-    fn next_page(&self) -> Option<Job> {
-        let loaded = self.commits.len();
-        let is_near_end = self.cursor.selected() + PAGE_MARGIN >= loaded;
-        let (skip, count) = match self.paging {
-            // One page more than before, so the selected commit is found behind newer ones.
-            Paging::Outdated => (0, loaded + PAGE_SIZE),
-            Paging::MoreToLoad if is_near_end => (loaded, PAGE_SIZE),
-            _ => return None,
-        };
-        Some(Job::ReadCommits { head: self.head.clone()?, skip, count })
-    }
-
-    /// A page may arrive after the history it belongs to was replaced.
-    fn expects(&self, page_head: &str, skip: usize) -> bool {
-        let expected_skip = if self.paging == Paging::Outdated { 0 } else { self.commits.len() };
-        self.head.as_deref() == Some(page_head) && skip == expected_skip
-    }
-
-    /// Adds a page, or replaces everything while keeping the selected commit selected.
-    fn add_page(&mut self, page: Vec<Commit>, requested_count: usize) {
-        let is_last = page.len() < requested_count;
-        self.paging = match self.paging {
-            Paging::Outdated => self.replace_commits(page, is_last),
-            _ => {
-                self.commits.extend(page);
-                if is_last { Paging::AllLoaded } else { Paging::MoreToLoad }
-            }
-        };
-    }
-
-    /// Drops what was read only to find the selected commit, or each reload would load more.
-    fn replace_commits(&mut self, mut commits: Vec<Commit>, is_last: bool) -> Paging {
-        let selected = self.selected_commit().map(|commit| &commit.id);
-        let commit_index = selected.and_then(|id| commits.iter().position(|commit| commit.id == *id));
-        let row = commit_index.map_or(WORKING_TREE_ROW, |index| index + 1);
-
-        let wanted_count = self.commits.len().max(PAGE_SIZE).max(row);
-        let is_complete = is_last && commits.len() <= wanted_count;
-        commits.truncate(wanted_count);
-        self.commits = commits;
-        self.cursor.follow(row, self.row_count());
-        if is_complete { Paging::AllLoaded } else { Paging::MoreToLoad }
-    }
-}
-
-#[derive(Default)]
-pub struct Files {
-    pub entries: Vec<FileEntry>,
-    pub cursor: Cursor,
-}
-
-impl Files {
-    pub fn selected(&self) -> Option<&FileEntry> {
-        self.entries.get(self.cursor.selected())
-    }
-
-    /// Keeps the selected file if it is still listed, otherwise the selected position. A file
-    /// that was just staged or unstaged is still the same file.
-    fn replace(&mut self, entries: Vec<FileEntry>) {
-        let same_file = self.selected().and_then(|selected| {
-            let has_same_path = |entry: &FileEntry| entry.change.path == selected.change.path;
-            entries
-                .iter()
-                .position(|entry| has_same_path(entry) && entry.comparison == selected.comparison)
-                .or_else(|| entries.iter().position(has_same_path))
-        });
-        self.entries = entries;
-        self.cursor.select(same_file.unwrap_or(self.cursor.selected()), self.entries.len());
-    }
-}
-
-#[derive(Default)]
-pub struct DiffView {
-    /// `None` until the diff of the selected file has been read.
-    pub lines: Option<Vec<DiffLine>>,
-    pub scroll: Scroll,
-    pub first_column: usize,
+pub enum Scope {
+    CurrentBranch,
+    AllBranches,
 }
 
 /// Parts of the state that no longer match the repository or the selection.
 #[derive(Default)]
 struct Outdated {
-    working_tree: bool,
-    commit_files: bool,
+    repository: bool,
+    commit_details: bool,
     diff: bool,
 }
 
@@ -180,15 +76,23 @@ pub struct App {
     repository: Repository,
     pub focus: Panel,
     pub dialog: Dialog,
-    pub working_tree: WorkingTree,
+    pub snapshot: Snapshot,
+    pub scope: Scope,
     pub history: History,
     pub files: Files,
     pub diff: DiffView,
     pub message: MessageEditor,
+    pub search_input: MessageEditor,
     pub notice: String,
+    /// The whole message of the selected commit, once it has been read.
+    pub commit_message: Option<String>,
+    /// The last history row on the screen, for a view that scrolls without selecting.
+    pub last_visible_commit: usize,
+    query: Option<String>,
     outdated: Outdated,
-    /// Branch names may have changed even if the current commit has not.
+    /// Everything is read again, even what does not seem to have changed.
     is_reloading: bool,
+    refresh: RefreshTimer,
     /// Waiting for their turn, so quick key presses are not lost.
     requested_actions: VecDeque<Action>,
     running: Option<RunningJob>,
@@ -201,14 +105,20 @@ impl App {
             repository,
             focus: Panel::History,
             dialog: Dialog::None,
-            working_tree: WorkingTree::default(),
+            snapshot: Snapshot::default(),
+            scope: Scope::CurrentBranch,
             history: History::empty(),
             files: Files::default(),
             diff: DiffView::default(),
             message: MessageEditor::default(),
+            search_input: MessageEditor::default(),
             notice: String::new(),
-            outdated: Outdated { working_tree: true, ..Outdated::default() },
+            commit_message: None,
+            last_visible_commit: 0,
+            query: None,
+            outdated: Outdated { repository: true, ..Outdated::default() },
             is_reloading: false,
+            refresh: RefreshTimer::new(),
             requested_actions: VecDeque::new(),
             running: None,
             should_quit: false,
@@ -219,12 +129,32 @@ impl App {
         self.repository.root()
     }
 
+    /// The name of the current branch, or `detached`.
+    pub fn branch_label(&self) -> &str {
+        // Git itself writes a detached HEAD as `(detached)`.
+        self.snapshot.tree.branch.trim_matches(['(', ')'])
+    }
+
+    pub fn query(&self) -> Option<&str> {
+        self.query.as_deref()
+    }
+
     pub fn should_quit(&self) -> bool {
         self.should_quit
     }
 
+    /// Whether the user is waiting for something. Routine looks at the repository do not count.
     pub fn is_busy(&self) -> bool {
-        self.running.is_some()
+        let is_working = self.running.as_ref().is_some_and(|running| !is_routine(running.job()));
+        is_working || self.has_pending_work()
+    }
+
+    fn has_pending_work(&self) -> bool {
+        !self.requested_actions.is_empty()
+            || self.outdated.repository
+            || (self.outdated.commit_details && self.history.selected_commit().is_some())
+            || (self.outdated.diff && self.files.selected().is_some())
+            || self.history.needs_page(self.last_visible_commit)
     }
 
     /// Whether git is changing the repository right now, or is about to.
@@ -241,74 +171,93 @@ impl App {
     }
 
     /// Takes in the result of the running job, if it is ready, and starts the next one.
-    pub fn advance(&mut self) {
+    /// Returns whether anything may look different now.
+    pub fn advance(&mut self) -> bool {
+        let was_busy = self.is_busy();
+        let mut has_changed = false;
         if let Some(result) = self.running.as_ref().and_then(RunningJob::poll)
             && let Some(finished) = self.running.take()
         {
-            self.apply(finished.job(), result);
+            has_changed = self.apply(&finished, result);
         }
         if self.running.is_none() {
             self.running = self.next_job().map(|job| RunningJob::start(job, &self.repository));
         }
+        has_changed || was_busy != self.is_busy()
     }
 
     fn next_job(&mut self) -> Option<Job> {
         if let Some(action) = self.requested_actions.pop_front() {
             return Some(Job::Act(action));
         }
-        if std::mem::take(&mut self.outdated.working_tree) {
-            return Some(Job::ReadWorkingTree);
+        if std::mem::take(&mut self.outdated.repository) {
+            return Some(self.look_at_repository(LookReason::Requested));
         }
-        if std::mem::take(&mut self.outdated.commit_files)
+        if std::mem::take(&mut self.outdated.commit_details)
             && let Some(commit) = self.history.selected_commit()
         {
-            return Some(Job::ReadCommitFiles { id: commit.id.clone() });
+            return Some(Job::ReadCommitDetails { id: commit.id.clone() });
         }
         if std::mem::take(&mut self.outdated.diff)
             && let Some(entry) = self.files.selected()
         {
             return Some(Job::ReadDiff(entry.clone()));
         }
-        self.history.next_page()
+        if self.history.needs_page(self.last_visible_commit) {
+            return Some(self.history.next_page());
+        }
+        self.refresh.is_due().then(|| self.look_at_repository(LookReason::Routine))
     }
 
-    fn apply(&mut self, job: &Job, result: Result<Findings, GitError>) {
+    fn look_at_repository(&self, reason: LookReason) -> Job {
+        let is_work_tree_file = |entry: &&FileEntry| entry.comparison == Comparison::IndexToWorkTree;
+        let watched_file = self.files.selected().filter(is_work_tree_file);
+        Job::LookAtRepository { reason, watched_file: watched_file.map(|entry| entry.change.path.clone()) }
+    }
+
+    fn apply(&mut self, finished: &RunningJob, result: Result<Findings, GitError>) -> bool {
+        let job = finished.job();
         if matches!(job, Job::Act(_)) {
             // Even a failed or cancelled action may have changed something.
-            self.outdated.working_tree = true;
+            self.outdated.repository = true;
+        }
+        if matches!(job, Job::LookAtRepository { .. }) {
+            self.refresh.finished(finished.elapsed());
         }
         match result {
+            Ok(Findings::Snapshot(snapshot)) if is_routine(job) && *snapshot == self.snapshot => {
+                return false;
+            }
             Ok(findings) => self.apply_findings(job, findings),
             // Whoever cancelled the job has already updated the state.
             Err(error) if error.is_cancellation() => {}
             Err(error) => self.apply_failure(job, &error),
         }
+        true
     }
 
     fn apply_findings(&mut self, job: &Job, findings: Findings) {
         match findings {
-            Findings::WorkingTree(tree) => self.apply_working_tree(tree),
+            Findings::Snapshot(snapshot) => self.apply_snapshot(*snapshot),
             Findings::Commits(page) => self.apply_commits(job, page),
-            Findings::CommitFiles(changes) => self.apply_commit_files(job, changes),
-            Findings::Diff(lines) => {
+            Findings::CommitDetails { message, files } => self.apply_commit_details(job, message, files),
+            Findings::Diff(diff) => {
                 if matches!(job, Job::ReadDiff(entry) if self.files.selected() == Some(entry)) {
-                    self.diff.lines = Some(lines);
+                    self.diff.show(diff);
                 }
             }
             // Otherwise the end of the action would hide at once that a key had no effect.
-            Findings::IndexChanged if self.notice == KEY_IGNORED => {}
-            Findings::IndexChanged => {
-                let is_staging = matches!(job, Job::Act(Action::Stage(_)));
-                self.notice = if is_staging { "Staged" } else { "Unstaged" }.to_owned();
-            }
+            Findings::Staged | Findings::Unstaged if self.notice == KEY_IGNORED => {}
+            Findings::Staged => self.notify("Staged"),
+            Findings::Unstaged => self.notify("Unstaged"),
+            Findings::Switched => self.notify("Switched branch"),
             Findings::Committed(outcome) => {
                 self.message.clear();
-                self.working_tree.prepared_message = None;
-                self.notice = match outcome {
+                self.snapshot.tree.prepared_message = None;
+                self.notify(match outcome {
                     CommitOutcome::Completed => "Committed",
                     CommitOutcome::HooksInterrupted => "Committed, but its last hook was stopped",
-                }
-                .to_owned();
+                });
             }
         }
     }
@@ -316,32 +265,49 @@ impl App {
     fn apply_failure(&mut self, job: &Job, error: &GitError) {
         match job {
             Job::ReadCommits { .. } => self.history.paging = Paging::Stopped,
-            Job::ReadDiff(_) => self.diff.lines = Some(vec![DiffLine::note("The diff could not be read")]),
+            Job::ReadDiff(_) => self.diff.show(Diff::note("The diff could not be read")),
             _ => {}
         }
-        if self.dialog == Dialog::CommitMessage {
-            // A failed read must not interrupt typing. Actions cannot run while the dialog is open.
+        if is_routine(job) || self.is_writing() {
+            // Nobody asked for this right now, so it must not interrupt anything. Actions cannot
+            // run while something is being written.
             self.notice = error.to_string();
         } else {
-            self.notice = "Failed".to_owned();
+            self.notify("Failed");
             // Hooks usually explain themselves in their last lines.
             self.dialog = Dialog::Error { explanation: error.to_string(), scroll: Scroll::at_end() };
         }
     }
 
-    fn apply_working_tree(&mut self, tree: WorkingTree) {
-        if std::mem::take(&mut self.is_reloading) || tree.head != self.history.head {
-            self.history.restart_from(tree.head.clone());
+    fn is_writing(&self) -> bool {
+        matches!(self.dialog, Dialog::CommitMessage | Dialog::Search)
+    }
+
+    fn apply_snapshot(&mut self, snapshot: Snapshot) {
+        let have_refs_changed = snapshot.refs != self.snapshot.refs;
+        self.snapshot = snapshot;
+        let source = self.wanted_source();
+        if std::mem::take(&mut self.is_reloading) || have_refs_changed || source != *self.history.source() {
+            self.history.restart_from(source);
         }
-        self.working_tree = tree;
-        if self.history.cursor.selected() == WORKING_TREE_ROW {
-            self.show_files(working_tree_entries(&self.working_tree));
+        if self.history.is_working_tree_selected() {
+            self.show_files(working_tree_entries(&self.snapshot.tree));
         }
     }
 
+    fn wanted_source(&self) -> Source {
+        let mut tips: Vec<String> = self.snapshot.tree.head.iter().cloned().collect();
+        if self.scope == Scope::AllBranches {
+            let mut listed: HashSet<String> = tips.iter().cloned().collect();
+            let branch_tips = self.snapshot.refs.branches.iter().map(|branch| branch.tip.clone());
+            tips.extend(branch_tips.filter(|tip| listed.insert(tip.clone())));
+        }
+        Source { tips, query: self.query.clone() }
+    }
+
     fn apply_commits(&mut self, job: &Job, page: Vec<Commit>) {
-        let Job::ReadCommits { head, skip, count } = job else { return };
-        if !self.history.expects(head, *skip) {
+        let Job::ReadCommits { source, skip, count } = job else { return };
+        if !self.history.expects(source, *skip) {
             return;
         }
         let had_commit_selected = self.history.selected_commit().is_some();
@@ -351,12 +317,13 @@ impl App {
         }
     }
 
-    fn apply_commit_files(&mut self, job: &Job, changes: Vec<FileChange>) {
-        let Job::ReadCommitFiles { id } = job else { return };
+    fn apply_commit_details(&mut self, job: &Job, message: String, files: Vec<FileChange>) {
+        let Job::ReadCommitDetails { id } = job else { return };
         if self.history.selected_commit().is_some_and(|commit| commit.id == *id) {
+            self.commit_message = Some(message);
             let comparison = Comparison::Commit { id: id.clone() };
             let entry = |change| FileEntry { comparison: comparison.clone(), change };
-            self.show_files(changes.into_iter().map(entry).collect());
+            self.show_files(files.into_iter().map(entry).collect());
         }
     }
 
@@ -374,45 +341,32 @@ impl App {
     fn reset_diff(&mut self) {
         self.diff = DiffView::default();
         self.outdated.diff = true;
-        self.cancel_running(|job| matches!(job, Job::ReadDiff(_)));
+        self.cancel_running(|job| is_routine(job) || matches!(job, Job::ReadDiff(_)));
     }
 
     /// Called after another history row was selected.
     fn reset_files(&mut self) {
         self.files = Files::default();
+        self.commit_message = None;
         self.reset_diff();
-        self.cancel_running(|job| matches!(job, Job::ReadCommitFiles { .. }));
-        if self.history.cursor.selected() == WORKING_TREE_ROW {
-            self.files.replace(working_tree_entries(&self.working_tree));
+        self.cancel_running(|job| matches!(job, Job::ReadCommitDetails { .. }));
+        if self.history.is_working_tree_selected() {
+            self.files.replace(working_tree_entries(&self.snapshot.tree));
         } else {
-            self.outdated.commit_files = true;
+            self.outdated.commit_details = true;
         }
-    }
-
-    fn scroll_diff_right(&mut self, columns: usize) {
-        let widths = self.diff.lines.iter().flatten().map(|line| line.text.chars().count());
-        let last_column = widths.max().unwrap_or(0).saturating_sub(1);
-        self.diff.first_column = (self.diff.first_column + columns).min(last_column);
-    }
-
-    /// Reads everything again. What is on the screen stays until its replacement arrives.
-    fn reload(&mut self) {
-        self.is_reloading = true;
-        self.outdated = Outdated { working_tree: true, commit_files: true, diff: true };
-        self.cancel_running(|job| !matches!(job, Job::Act(_)));
-        self.notice = "Reloaded".to_owned();
     }
 
     fn request(&mut self, action: Action, notice: &str) {
         if self.unfinished_actions().any(|unfinished| !action.can_follow(unfinished)) {
-            self.notice = KEY_IGNORED.to_owned();
+            self.notify(KEY_IGNORED);
             return;
         }
         self.requested_actions.push_back(action);
         if self.history.selected_commit().is_some() {
-            self.outdated.commit_files = true;
+            self.outdated.commit_details = true;
         }
-        self.notice = notice.to_owned();
+        self.notify(notice);
         // The action makes the reload that follows it necessary anyway.
         self.cancel_running(|job| !matches!(job, Job::Act(_)));
         self.outdated.diff = true;
@@ -424,70 +378,184 @@ impl App {
         }
     }
 
-    fn cancel_by_user(&mut self) {
-        self.requested_actions.clear();
-        let Some(running) = &self.running else { return };
-        if matches!(running.job(), Job::ReadCommits { .. }) {
-            self.history.paging = Paging::Stopped;
-        }
-        if matches!(running.job(), Job::ReadDiff(_)) && self.diff.lines.is_none() {
-            self.diff.lines = Some(vec![DiffLine::note("Cancelled, r reloads")]);
-        }
-        running.cancel();
-        // An action may still turn out to have finished; `apply` has the last word.
-        self.notice = "Cancelled".to_owned();
-    }
-
-    fn open_commit_dialog(&mut self) {
-        if self.is_acting() {
-            self.notice = WAIT_FOR_ACTION.to_owned();
-        } else if self.working_tree.staged.is_empty() {
-            self.notice = "Nothing is staged".to_owned();
-        } else {
-            self.message.suggest(self.working_tree.prepared_message.as_deref());
-            self.dialog = Dialog::CommitMessage;
-        }
-    }
-
-    fn submit_commit(&mut self) {
-        if self.message.text().trim().is_empty() {
-            self.notice = "The commit message is empty".to_owned();
-            return;
-        }
-        self.dialog = Dialog::None;
-        self.request(Action::Commit { message: self.message.text().to_owned() }, "Committing…");
-    }
-
-    fn stage_selected(&mut self) {
-        if let Some(entry) =
-            self.files.selected().filter(|entry| entry.comparison == Comparison::IndexToWorkTree)
-        {
-            self.request(Action::Stage(entry.change.clone()), "Staging…");
-        }
-    }
-
-    fn unstage_selected(&mut self) {
-        if let Some(entry) = self.files.selected().filter(|entry| entry.comparison == Comparison::HeadToIndex)
-        {
-            self.request(Action::Unstage(entry.change.clone()), "Unstaging…");
-        }
-    }
-
-    fn toggle_selected(&mut self) {
-        let is_staged =
-            self.files.selected().is_some_and(|entry| entry.comparison == Comparison::HeadToIndex);
-        if is_staged { self.unstage_selected() } else { self.stage_selected() }
+    fn notify(&mut self, notice: &str) {
+        notice.clone_into(&mut self.notice);
     }
 }
 
-/// Sorted by path, so a file keeps its place when it is staged or unstaged.
-fn working_tree_entries(tree: &WorkingTree) -> Vec<FileEntry> {
-    let unstaged = tree.unstaged.iter().map(|change| (Comparison::IndexToWorkTree, change));
-    let staged = tree.staged.iter().map(|change| (Comparison::HeadToIndex, change));
-    let mut entries: Vec<_> = unstaged
-        .chain(staged)
-        .map(|(comparison, change)| FileEntry { comparison, change: change.clone() })
-        .collect();
-    entries.sort_by(|a, b| a.change.path.cmp(&b.change.path));
-    entries
+/// What the user can do. Both interfaces call these.
+impl App {
+    pub fn select_commit_row(&mut self, row: usize) {
+        let before = self.history.cursor.selected();
+        self.history.cursor.select(row, self.history.row_count());
+        if self.history.cursor.selected() != before {
+            self.reset_files();
+        }
+    }
+
+    pub fn select_file_row(&mut self, row: usize) {
+        let before = self.files.cursor.selected();
+        self.files.cursor.select(row, self.files.entries.len());
+        if self.files.cursor.selected() != before {
+            self.reset_diff();
+        }
+    }
+
+    /// Reads everything again. What is on the screen stays until its replacement arrives.
+    pub fn reload(&mut self) {
+        self.is_reloading = true;
+        self.outdated = Outdated { repository: true, commit_details: true, diff: true };
+        self.cancel_running(|job| !matches!(job, Job::Act(_)));
+        self.notify("Reloaded");
+    }
+
+    pub fn cancel(&mut self) {
+        if !self.requested_actions.is_empty() {
+            self.requested_actions.clear();
+            self.notify("Cancelled");
+        }
+        let Some(running) = self.running.as_ref().filter(|running| !is_routine(running.job())) else {
+            return;
+        };
+        match running.job() {
+            Job::Act(Action::Switch { .. }) => {
+                // Stopping halfway would leave files of both branches behind.
+                self.notify("Switching branches cannot be cancelled");
+                return;
+            }
+            Job::ReadCommits { .. } => self.history.paging = Paging::Stopped,
+            Job::ReadDiff(_) if self.diff.content.is_none() => {
+                self.diff.show(Diff::note("Cancelled, r reloads"));
+            }
+            _ => {}
+        }
+        self.cancel_running(|_| true);
+        // An action may still turn out to have finished; `apply` has the last word.
+        self.notify("Cancelled");
+    }
+
+    /// Lists only the commits that match, or all of them when there is nothing to search for.
+    pub fn search(&mut self, query: &str) {
+        let query = Some(query.trim()).filter(|query| !query.is_empty()).map(str::to_owned);
+        if query != self.query {
+            self.query = query;
+            self.restart_history();
+        }
+    }
+
+    pub fn set_scope(&mut self, scope: Scope) {
+        if scope != self.scope {
+            self.scope = scope;
+            self.restart_history();
+        }
+    }
+
+    fn restart_history(&mut self) {
+        self.history.restart_from(self.wanted_source());
+        self.cancel_running(|job| is_routine(job) || matches!(job, Job::ReadCommits { .. }));
+    }
+
+    pub fn switch_to(&mut self, branch: &Branch) {
+        if branch.is_current {
+            self.notify("Already on this branch");
+        } else {
+            self.request(Action::Switch { branch: branch.name.clone() }, "Switching…");
+        }
+    }
+
+    pub fn can_commit(&self) -> bool {
+        !self.is_acting() && !self.snapshot.tree.staged.is_empty()
+    }
+
+    /// Commits `message`. Returns whether the commit was started.
+    pub fn commit(&mut self) -> bool {
+        if self.is_acting() {
+            self.notify(WAIT_FOR_ACTION);
+        } else if self.snapshot.tree.staged.is_empty() {
+            self.notify("Nothing is staged");
+        } else if self.message.text().trim().is_empty() {
+            self.notify("The commit message is empty");
+        } else {
+            self.request(Action::Commit { message: self.message.text().to_owned() }, "Committing…");
+            return true;
+        }
+        false
+    }
+
+    /// Fills an unused message with the one git prepared for a merge.
+    pub fn suggest_message(&mut self) {
+        self.message.suggest(self.snapshot.tree.prepared_message.as_deref());
+    }
+
+    pub fn stage_file(&mut self) {
+        if let Some(change) = self.selected_change(&Comparison::IndexToWorkTree) {
+            self.request(Action::Stage(change), "Staging…");
+        }
+    }
+
+    pub fn unstage_file(&mut self) {
+        if let Some(change) = self.selected_change(&Comparison::HeadToIndex) {
+            self.request(Action::Unstage(change), "Unstaging…");
+        }
+    }
+
+    pub fn toggle_file(&mut self) {
+        match self.selected_comparison() {
+            Some(Comparison::IndexToWorkTree) => self.stage_file(),
+            Some(Comparison::HeadToIndex) => self.unstage_file(),
+            _ => {}
+        }
+    }
+
+    pub fn stage_hunk(&mut self) {
+        if let Some(change) = self.selected_change(&Comparison::IndexToWorkTree)
+            && let Some(hunk) = self.current_hunk()
+        {
+            self.request(Action::StageHunk { change, hunk }, "Staging the hunk…");
+        }
+    }
+
+    pub fn unstage_hunk(&mut self) {
+        if let Some(change) = self.selected_change(&Comparison::HeadToIndex)
+            && let Some(hunk) = self.current_hunk()
+        {
+            self.request(Action::UnstageHunk { change, hunk }, "Unstaging the hunk…");
+        }
+    }
+
+    pub fn toggle_hunk(&mut self) {
+        match self.selected_comparison() {
+            Some(Comparison::IndexToWorkTree) => self.stage_hunk(),
+            Some(Comparison::HeadToIndex) => self.unstage_hunk(),
+            _ => {}
+        }
+    }
+
+    /// Whether the selected file is staged, not staged, or part of a commit.
+    pub fn selected_comparison(&self) -> Option<&Comparison> {
+        self.files.selected().map(|entry| &entry.comparison)
+    }
+
+    fn selected_change(&self, comparison: &Comparison) -> Option<FileChange> {
+        let entry = self.files.selected().filter(|entry| entry.comparison == *comparison)?;
+        Some(entry.change.clone())
+    }
+
+    /// Nothing while the diff on the screen is about to be replaced: the same position may
+    /// then hold another hunk.
+    fn current_hunk(&mut self) -> Option<Hunk> {
+        let is_being_replaced = self.running.as_ref().is_some_and(|running| {
+            let job = running.job();
+            matches!(job, Job::Act(_) | Job::ReadDiff(_) | Job::LookAtRepository { .. }) && !is_routine(job)
+        });
+        if is_being_replaced || self.outdated.diff || self.outdated.repository {
+            self.notify(KEY_IGNORED);
+            return None;
+        }
+        self.diff.content.as_ref()?.hunks.get(self.diff.selected_hunk()?).cloned()
+    }
+}
+
+fn is_routine(job: &Job) -> bool {
+    matches!(job, Job::LookAtRepository { reason: LookReason::Routine, .. })
 }

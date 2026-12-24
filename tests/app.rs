@@ -4,78 +4,12 @@ mod common;
 
 use std::fs;
 
+use common::screen::Screen;
 use common::{TestRepository, is_running, recorded_pid, wait_until};
-use ledger_git::app::App;
-use ledger_git::ui;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
-use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui::crossterm::event::{Event, KeyCode};
 use ratatui::style::Color;
-
-struct Screen {
-    app: App,
-    terminal: Terminal<TestBackend>,
-}
-
-impl Screen {
-    fn open(test: &TestRepository) -> Self {
-        let terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
-        let mut screen = Self { app: App::new(test.open()), terminal };
-        screen.settle();
-        screen
-    }
-
-    fn press(&mut self, code: KeyCode) {
-        self.app.handle_event(&Event::Key(KeyEvent::new(code, KeyModifiers::NONE)));
-    }
-
-    fn press_control(&mut self, character: char) {
-        let key = KeyEvent::new(KeyCode::Char(character), KeyModifiers::CONTROL);
-        self.app.handle_event(&Event::Key(key));
-    }
-
-    fn type_text(&mut self, text: &str) {
-        text.chars().for_each(|character| self.press(KeyCode::Char(character)));
-    }
-
-    /// Runs until no git work is left, then draws.
-    fn settle(&mut self) {
-        wait_until("all git work is done", || {
-            self.app.advance();
-            !self.app.is_busy()
-        });
-        self.draw();
-    }
-
-    fn draw(&mut self) {
-        self.terminal.draw(|frame| ui::draw(frame, &mut self.app)).unwrap();
-    }
-
-    fn text(&self) -> String {
-        self.terminal.backend().to_string()
-    }
-
-    #[track_caller]
-    fn assert_shows(&self, expected: &str) {
-        assert!(self.text().contains(expected), "{expected:?} is not on the screen:\n{}", self.text());
-    }
-
-    #[track_caller]
-    fn assert_hides(&self, unexpected: &str) {
-        assert!(!self.text().contains(unexpected), "{unexpected:?} is on the screen:\n{}", self.text());
-    }
-
-    /// The colour of the first cell of `text`, which must be ASCII.
-    fn color_of(&self, text: &str) -> Color {
-        let buffer = self.terminal.backend().buffer();
-        let symbols: Vec<&str> = buffer.content().iter().map(|cell| cell.symbol()).collect();
-        let is_match = |start: &usize| {
-            text.chars().enumerate().all(|(i, c)| symbols.get(start + i) == Some(&c.to_string().as_str()))
-        };
-        let start = (0..symbols.len()).find(is_match).expect("text is not on the screen");
-        buffer.content()[start].fg
-    }
-}
 
 #[test]
 fn stages_unstages_and_commits_with_keys() {
@@ -477,8 +411,7 @@ fn repository_in_a_merge() -> TestRepository {
     test.git(["checkout", "--quiet", "main"]);
     test.write("f", "main\n");
     test.git(["commit", "--quiet", "--all", "--message=Main"]);
-    let merge = std::process::Command::new("git").current_dir(test.path()).args(["merge", "side"]).output();
-    assert!(!merge.unwrap().status.success());
+    test.git_fails(["merge", "side"]);
     test.write("f", "both\n");
     test.git(["add", "f"]);
     test

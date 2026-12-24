@@ -31,16 +31,26 @@ pub struct WorkingTree {
     pub prepared_message: Option<String>,
 }
 
+impl WorkingTree {
+    pub fn change_count(&self) -> usize {
+        self.unstaged.len() + self.staged.len()
+    }
+}
+
 impl Repository {
     pub fn working_tree(&self, cancel: &CancelToken) -> Result<WorkingTree, GitError> {
-        let mut command = self.reading_command();
-        command.args(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]);
-        let mut tree = parse(&read_list(&mut command, cancel)?)?;
+        let mut tree = parse(&self.status_listing(cancel)?)?;
         tree.prepared_message = self.prepared_message(cancel)?;
         Ok(tree)
     }
 
-    fn prepared_message(&self, cancel: &CancelToken) -> Result<Option<String>, GitError> {
+    pub(super) fn status_listing(&self, cancel: &CancelToken) -> Result<Vec<u8>, GitError> {
+        let mut command = self.reading_command();
+        command.args(["status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all"]);
+        read_list(&mut command, cancel)
+    }
+
+    pub(super) fn prepared_message(&self, cancel: &CancelToken) -> Result<Option<String>, GitError> {
         let Ok(file) = File::open(&self.prepared_message_file) else { return Ok(None) };
         let mut message = Vec::new();
         if file.take(MESSAGE_LIMIT as u64).read_to_end(&mut message).is_err() {

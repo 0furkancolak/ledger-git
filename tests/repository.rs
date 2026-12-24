@@ -110,7 +110,7 @@ fn an_empty_repository_supports_the_whole_cycle() {
 
     repository.stage(&status(&repository).unstaged[0], &token()).unwrap();
     repository.commit("İlk commit\n\n# not a comment\n", &token()).unwrap();
-    let commits = repository.commits(&status(&repository).head.unwrap(), 0, PAGE_SIZE, &token()).unwrap();
+    let commits = repository.commits(&[status(&repository).head.unwrap()], 0, PAGE_SIZE, &token()).unwrap();
     assert_eq!(commits[0].subject, "İlk commit");
     assert_eq!(commits[0].author, "Test Kişisi");
     assert_eq!(test.git(["log", "--format=%b"]).trim(), "# not a comment");
@@ -242,7 +242,7 @@ fn user_settings_do_not_break_parsing() {
     assert_eq!(texts(&diff, LineKind::Removed), ["-old"]);
     assert_eq!(texts(&diff, LineKind::Added), ["+new"]);
     assert_eq!(
-        repository.commits(&tree.head.unwrap(), 0, PAGE_SIZE, &token()).unwrap()[0].subject,
+        repository.commits(&[tree.head.unwrap()], 0, PAGE_SIZE, &token()).unwrap()[0].subject,
         "Initial"
     );
 }
@@ -253,8 +253,9 @@ fn history_pages_join_without_gaps() {
     test.import_commits(PAGE_SIZE + 5);
     let repository = test.open();
     let head = status(&repository).head.unwrap();
-    let first = repository.commits(&head, 0, PAGE_SIZE, &token()).unwrap();
-    let second = repository.commits(&head, PAGE_SIZE, PAGE_SIZE, &token()).unwrap();
+    let tips = [head];
+    let first = repository.commits(&tips, 0, PAGE_SIZE, &token()).unwrap();
+    let second = repository.commits(&tips, PAGE_SIZE, PAGE_SIZE, &token()).unwrap();
     assert_eq!((first.len(), second.len()), (PAGE_SIZE, 5));
     assert_eq!(first[PAGE_SIZE - 1].subject, "Commit 6");
     assert_eq!(second[0].subject, "Commit 5");

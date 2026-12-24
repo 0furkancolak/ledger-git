@@ -12,8 +12,11 @@ use crate::process::{self, CancelToken, Completeness, Output, Overflow, ProcessE
 use crate::text;
 
 pub mod actions;
+pub mod branches;
 pub mod diff;
 pub mod history;
+mod hunk;
+pub mod snapshot;
 pub mod status;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -42,7 +45,7 @@ const REDIRECTING_VARIABLES: [&str; 11] = [
 
 #[derive(Debug)]
 pub enum GitError {
-    GitNotInstalled,
+    CannotStart,
     Process(ProcessError),
     /// Git exited with an error; the text is its own explanation.
     Rejected(String),
@@ -51,6 +54,9 @@ pub enum GitError {
     EmptyMessage,
     MessageTooLong,
     SubmoduleContent,
+    UnusableQuery,
+    HunkOutdated,
+    NotDivisible,
     NestedRepositoryWithoutCommits(PathBuf),
 }
 
@@ -63,7 +69,9 @@ impl GitError {
 impl fmt::Display for GitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::GitNotInstalled => write!(f, "the git command was not found"),
+            Self::CannotStart => {
+                write!(f, "cannot start git; is it installed, and does the repository still exist?")
+            }
             Self::Process(error) => write!(f, "git: {error}"),
             Self::Rejected(explanation) => write!(f, "{explanation}"),
             Self::UnexpectedOutput(what) => write!(f, "git printed an unexpected {what}"),
@@ -77,6 +85,9 @@ impl fmt::Display for GitError {
                  commit inside it first, or list it in .gitignore",
                 text::printable_path(path)
             ),
+            Self::UnusableQuery => write!(f, "a search needs 1 to 200 characters on one line"),
+            Self::HunkOutdated => write!(f, "the file changed since this diff was read; try again"),
+            Self::NotDivisible => write!(f, "this change can only be staged or unstaged as a whole file"),
             Self::EmptyMessage => write!(f, "the commit message is empty"),
             Self::MessageTooLong => write!(f, "the commit message is over {} KiB", MESSAGE_LIMIT / 1024),
         }
@@ -88,7 +99,7 @@ impl std::error::Error for GitError {}
 impl From<ProcessError> for GitError {
     fn from(error: ProcessError) -> Self {
         match error {
-            ProcessError::Io(error) if error.kind() == io::ErrorKind::NotFound => Self::GitNotInstalled,
+            ProcessError::Io(error) if error.kind() == io::ErrorKind::NotFound => Self::CannotStart,
             other => Self::Process(other),
         }
     }
@@ -220,6 +231,16 @@ fn read_converted(
         return Err(GitError::UnexpectedOutput("end of output"));
     }
     Ok(output.stdout)
+}
+
+fn run_action(
+    command: &mut Command,
+    stdin: Option<Vec<u8>>,
+    timeout: Duration,
+    cancel: &CancelToken,
+) -> Result<(), GitError> {
+    let request = Request { stdin, timeout, output_limit: LIST_LIMIT, overflow: Overflow::DiscardExcess };
+    ensure_success(&process::run(command, request, cancel)?)
 }
 
 fn ensure_success(output: &Output) -> Result<(), GitError> {

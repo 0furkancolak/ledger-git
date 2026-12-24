@@ -1,23 +1,34 @@
 //! Git work on a background thread, so the screen stays responsive.
 
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
-use super::FileEntry;
+use super::files::FileEntry;
+use super::history::Source;
 use crate::git::actions::CommitOutcome;
-use crate::git::diff::DiffLine;
+use crate::git::diff::{Diff, Hunk};
 use crate::git::history::Commit;
-use crate::git::status::WorkingTree;
+use crate::git::snapshot::Snapshot;
 use crate::git::{FileChange, GitError, Repository};
 use crate::process::CancelToken;
 
 #[derive(Clone, Debug)]
 pub enum Job {
-    ReadWorkingTree,
-    ReadCommits { head: String, skip: usize, count: usize },
-    ReadCommitFiles { id: String },
+    LookAtRepository { reason: LookReason, watched_file: Option<PathBuf> },
+    ReadCommits { source: Source, skip: usize, count: usize },
+    ReadCommitDetails { id: String },
     ReadDiff(FileEntry),
     Act(Action),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LookReason {
+    /// The user, or an action of theirs, made it necessary.
+    Requested,
+    /// Another program may have changed something.
+    Routine,
 }
 
 /// Something the user asked for that changes the repository.
@@ -25,27 +36,39 @@ pub enum Job {
 pub enum Action {
     Stage(FileChange),
     Unstage(FileChange),
+    StageHunk { change: FileChange, hunk: Hunk },
+    UnstageHunk { change: FileChange, hunk: Hunk },
     Commit { message: String },
+    Switch { branch: String },
 }
 
 #[derive(Debug)]
 pub enum Findings {
-    WorkingTree(WorkingTree),
+    Snapshot(Box<Snapshot>),
     Commits(Vec<Commit>),
-    CommitFiles(Vec<FileChange>),
-    Diff(Vec<DiffLine>),
-    IndexChanged,
+    CommitDetails { message: String, files: Vec<FileChange> },
+    Diff(Diff),
+    Staged,
+    Unstaged,
+    Switched,
     Committed(CommitOutcome),
 }
 
 impl Job {
     fn run(&self, repository: &Repository, cancel: &CancelToken) -> Result<Findings, GitError> {
         match self {
-            Self::ReadWorkingTree => repository.working_tree(cancel).map(Findings::WorkingTree),
-            Self::ReadCommits { head, skip, count } => {
-                repository.commits(head, *skip, *count, cancel).map(Findings::Commits)
+            Self::LookAtRepository { watched_file, .. } => repository
+                .snapshot(watched_file.as_deref(), cancel)
+                .map(|snapshot| Findings::Snapshot(Box::new(snapshot))),
+            Self::ReadCommits { source, skip, count } => match &source.query {
+                Some(query) => repository.search(query, &source.tips, cancel),
+                None => repository.commits(&source.tips, *skip, *count, cancel),
             }
-            Self::ReadCommitFiles { id } => repository.commit_files(id, cancel).map(Findings::CommitFiles),
+            .map(Findings::Commits),
+            Self::ReadCommitDetails { id } => Ok(Findings::CommitDetails {
+                message: repository.commit_message(id, cancel)?,
+                files: repository.commit_files(id, cancel)?,
+            }),
             Self::ReadDiff(entry) => {
                 repository.diff(&entry.comparison, &entry.change, cancel).map(Findings::Diff)
             }
@@ -66,15 +89,25 @@ impl Action {
 
     fn changed_file(&self) -> Option<&FileChange> {
         match self {
-            Self::Stage(change) | Self::Unstage(change) => Some(change),
-            Self::Commit { .. } => None,
+            Self::Stage(change)
+            | Self::Unstage(change)
+            | Self::StageHunk { change, .. }
+            | Self::UnstageHunk { change, .. } => Some(change),
+            Self::Commit { .. } | Self::Switch { .. } => None,
         }
     }
 
     fn run(&self, repository: &Repository, cancel: &CancelToken) -> Result<Findings, GitError> {
         match self {
-            Self::Stage(change) => repository.stage(change, cancel).map(|()| Findings::IndexChanged),
-            Self::Unstage(change) => repository.unstage(change, cancel).map(|()| Findings::IndexChanged),
+            Self::Stage(change) => repository.stage(change, cancel).map(|()| Findings::Staged),
+            Self::Unstage(change) => repository.unstage(change, cancel).map(|()| Findings::Unstaged),
+            Self::StageHunk { change, hunk } => {
+                repository.stage_hunk(change, hunk, cancel).map(|()| Findings::Staged)
+            }
+            Self::UnstageHunk { change, hunk } => {
+                repository.unstage_hunk(change, hunk, cancel).map(|()| Findings::Unstaged)
+            }
+            Self::Switch { branch } => repository.switch(branch, cancel).map(|()| Findings::Switched),
             Self::Commit { message } => repository.commit(message, cancel).map(Findings::Committed),
         }
     }
@@ -84,6 +117,7 @@ impl Action {
 pub struct RunningJob {
     job: Job,
     cancel: CancelToken,
+    started: Instant,
     result: Receiver<Result<Findings, GitError>>,
     thread: Option<JoinHandle<()>>,
 }
@@ -97,11 +131,15 @@ impl RunningJob {
             // Nobody receives the result when the program is closing.
             move || drop(sender.send(job.run(&repository, &cancel)))
         });
-        Self { job, cancel, result, thread: Some(thread) }
+        Self { job, cancel, started: Instant::now(), result, thread: Some(thread) }
     }
 
     pub fn job(&self) -> &Job {
         &self.job
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        self.started.elapsed()
     }
 
     pub fn cancel(&self) {

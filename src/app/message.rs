@@ -20,6 +20,12 @@ impl MessageEditor {
         *self = Self::default();
     }
 
+    /// Replaces everything, for an editor that keeps its own cursor.
+    pub fn set_text(&mut self, text: &str) {
+        text.clone_into(&mut self.text);
+        self.cursor = self.text.len();
+    }
+
     /// Starts from `suggestion` (or nothing), unless the user has written something.
     pub fn suggest(&mut self, suggestion: Option<&str>) {
         if self.text.is_empty() || self.text == self.suggestion {

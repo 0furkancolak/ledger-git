@@ -33,3 +33,18 @@ fn control_characters_are_escaped() {
     let lines = classify(b"@@ -0,0 +1 @@\n+a\x1b[2Jb\r\n");
     assert_eq!(lines[1].text, "+a\\u{1b}[2Jb\\r");
 }
+
+#[test]
+fn hunks_keep_their_original_bytes() {
+    let patch = b"diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-a\xff\r\n+b\n@@ -9 +9,2 @@\n c\n+d\n\\ No newline\n";
+    let hunks = split_hunks(patch);
+    assert_eq!(hunks.len(), 2);
+    assert_eq!((hunks[0].first_line, hunks[0].line_count), (3, 3));
+    assert_eq!(hunks[0].patch(), b"@@ -1 +1 @@\n-a\xff\r\n+b\n");
+    assert_eq!((hunks[1].first_line, hunks[1].line_count), (6, 4));
+}
+
+#[test]
+fn a_conflict_has_no_hunks_to_stage() {
+    assert!(split_hunks(b"diff --cc f\n@@@ -1,1 -1,1 +1,3 @@@\n +theirs\n- ours\n").is_empty());
+}

@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 use ledger_git::git::Repository;
 use tempfile::TempDir;
 
+pub mod screen;
+
 const PATIENCE: Duration = Duration::from_secs(30);
 
 pub struct TestRepository {
@@ -68,6 +70,12 @@ impl TestRepository {
         let output = Command::new("git").current_dir(self.path()).args(arguments).output().unwrap();
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// For a command that is expected to fail, such as a merge with a conflict.
+    pub fn git_fails<S: AsRef<OsStr>>(&self, arguments: impl IntoIterator<Item = S>) {
+        let output = Command::new("git").current_dir(self.path()).args(arguments).output().unwrap();
+        assert!(!output.status.success());
     }
 
     pub fn commit_count(&self) -> usize {
