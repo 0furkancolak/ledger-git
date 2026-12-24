@@ -1,4 +1,4 @@
-# git-client
+# ledger-git
 
 Geçmiş, fark ve commit ekranı sunar (küçük Fork).
 
