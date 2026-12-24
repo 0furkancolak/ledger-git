@@ -1,20 +1,31 @@
 # ledger-git
 
-Terminalde çalışan küçük bir git istemcisi. Commit geçmişini, değişen dosyaları ve renkli farkı tek ekranda gösterir. Dosyaları stage ve unstage edebilir, mesaj yazıp commit atabilirsiniz.
+Terminalde ya da kendi penceresinde çalışan küçük bir git istemcisi. Commit geçmişini, değişen dosyaları ve renkli farkı tek ekranda gösterir. Dosyaları bütünüyle veya parça parça stage ve unstage edebilir, mesaj yazıp commit atabilir, commit'lerde arama yapabilir ve var olan bir dala geçebilirsiniz.
 
-Programda push, reset, rebase ve değişiklik silme yoktur. Çalışma dizinindeki dosyalarınızı değiştiren bir komut çalıştırmaz (kendi kurduğunuz hook'lar bunu yapabilir).
+![Pencere: dal listesi, dal grafikli geçmiş, değişen dosyalar ve renkli fark](docs/ekran.png)
+
+Programda push, reset, rebase, değişiklik silme ve zorla dal geçişi yoktur. Çalışma dizinindeki dosyalarınızı yalnızca dal geçişi değiştirir. Git, kaydedilmemiş bir değişikliğin üzerine yazacak geçişi reddeder. Kendi kurduğunuz hook'lar da dosyalarınızı değiştirebilir.
 
 ## Çalıştırma
 
-Rust 1.88 veya üstü ve `git` 2.31 veya üstü gerekir. Program git 2.43 ile denendi.
+`git` 2.31 veya üstü gerekir. Program git 2.43 ile denendi. Terminal ekranı Rust 1.88 veya üstüyle derlenir:
 
 ```sh
 cargo run --release              # bulunduğunuz dizindeki repo
 cargo run --release -- ~/projem  # başka bir repo
-cargo install --path .           # ledger-git komutu olarak kurar
+cargo install --locked --path .  # ledger-git komutu olarak kurar
 ```
 
-Örnek ekran:
+Pencere, varsayılanda kapalı olan `gui` özelliğiyle gelir ve Rust 1.101 veya üstünü ister:
+
+```sh
+cargo run --release --features gui -- --gui ~/projem
+cargo install --locked --path . --features gui   # sonra: ledger-git --gui ~/projem
+```
+
+Linux'ta pencere için ek paketler gerekir. Ubuntu'da `sudo apt-get install libvulkan1 mesa-vulkan-drivers libxkbcommon-x11-dev libwayland-dev` ile kurabilirsiniz. Program `gui` olmadan derlendiyse `--gui` nasıl kurulacağını yazıp çıkar.
+
+Terminal ekranı:
 
 ```text
 ┌ demo (main) ───────────────────────────────────┐┌ main.rs ──────────────────────────────┐
@@ -43,22 +54,40 @@ Dosyalar yola göre sıralıdır. Stage veya unstage edilen dosya yerinde kalır
 | `Tab`, `Shift+Tab` | Panel değiştirir |
 | `↑` `↓` veya `k` `j`, `PgUp` `PgDn`, `Home` `End` veya `g` `G` | Seçili panelde gezer |
 | `←` `→` veya `h` `l` | Farkı yana kaydırır |
-| `Boşluk` | Dosyayı stage veya unstage eder (Files paneli) |
-| `s`, `u` | Yalnızca stage eder, yalnızca unstage eder (Files paneli) |
-| `c` | Commit mesajı penceresini açar. `Ctrl+S` commit atar, `Esc` metni saklayıp kapatır |
+| `Boşluk` | Files panelinde dosyayı, fark panelinde işaretli parçayı stage veya unstage eder |
+| `s`, `u` | Yalnızca stage eder, yalnızca unstage eder |
+| `n`, `p` | Sonraki, önceki parçaya geçer (fark paneli) |
+| `c` | Commit mesajını açar. `Ctrl+S` commit atar, `Esc` metni saklayıp kapatır |
+| `/` | Mesajda, yazarda ve commit kimliğinde arar. `Enter` başlatır, geçmişte `Esc` aramadan çıkar |
+| `m` | Seçili commit'in mesajının tamamını gösterir |
+| `b` | Yerel dalları listeler, `Enter` seçilene geçer |
+| `a` | Yalnızca bulunulan dalın veya bütün dalların geçmişini gösterir |
 | `r` | Repoyu yeniden okur. Seçili commit, dosya ve kaydırma konumu korunur |
-| `Esc` | Çalışan git komutunu iptal eder. Hata penceresinde `↑` `↓` kaydırır, diğer tuşlar kapatır |
+| `?` | Tuşları listeler |
+| `Esc` | Çalışan git komutunu iptal eder (dal geçişi dışında), açık pencereyi kapatır |
 | `q` | Çıkar. Bir işlem sürüyorsa önce `Esc` ister |
 | `Ctrl+C` | Hemen çıkar ve süren işlemi iptal eder |
+
+Pencerede aynı tuşlar geçerlidir, her işi fareyle de yapabilirsiniz. Farkları:
+
+- Geçmiş bütün dallarla ve dal grafiğiyle açılır. Seçili commit'in mesajı dosyaların üstünde durur.
+- Commit mesajı her zaman görünen, çok satırlı bir alandır. `Ctrl+S` veya `Ctrl+Enter` commit atar.
+- Parçaların başında "Stage" veya "Unstage" düğmesi, yerel dalların üzerine gelince "Switch" düğmesi çıkar.
+- `Ctrl+F` aramaya götürür. `Ctrl+Q`, `Ctrl+W` ve pencereyi kapatmak programdan çıkar, süren git işlemini durdurur. macOS'ta bu kısayollarda `Ctrl` yerine `⌘` kullanılır. `Ctrl+C` pencerede çıkış yapmaz.
+- Açık veya koyu tema sisteme uyar, sağ üstteki düğmeyle değiştirebilirsiniz.
 
 ## Nasıl çalışır
 
 - Bütün işler `git` komutuyla yapılır, bu yüzden hook'larınız ve git ayarlarınız geçerlidir. Çıktı `--porcelain=v2 -z` gibi makine için tasarlanmış biçimlerde okunur.
 - Dosya yolları kabuktan geçmez, `--` işaretinden sonra verilir ve desen sayılmaz. Stage ve unstage yalnızca seçilen girdiyi değiştirir. Boşluk, satır sonu, Türkçe harf veya `*` içeren adlar bu nedenle sorunsuzdur.
+- Parça, `git apply --cached` ile yalnızca index'e uygulanır, önce `--check` ile denetlenir. Dosya, farkın gösterilmesinden sonra değiştiyse hiçbir şey yapılmaz ve bu yazılır. Yeni, silinen ve sembolik bağ olan dosyalarda tek parça dosyanın bütünüdür.
+- Dala `git switch --no-guess` ile, zorlamadan geçilir. Git reddederse açıklaması gösterilir. Yarıda kalıp dosyaları karıştırmasın diye geçiş `Esc` ile iptal edilmez.
+- Arama düz metindir, büyük küçük harf ayırmaz. En az dört haneli onaltılık bir metin commit kimliğinin başı olarak da denenir.
+- Dışarıdaki değişiklikleri görmek için repoya en sık iki saniyede bir yeniden bakılır. Bakmak uzun sürüyorsa ara, süresinin on katına çıkar. Değişiklik yoksa ekrana dokunulmaz.
 - Commit mesajı standart girdiden gider. Hook commit'i reddederse çıktısı gösterilir ve mesajınız kaybolmaz.
 - Bir birleştirme sürerken commit penceresi git'in hazırladığı mesajla (yorum satırları olmadan) açılır.
 - Geçmiş 200'lük sayfalarla, listede ilerledikçe yüklenir.
-- Git arka planda çalışır, aynı anda tek iş yürür. Bir stage sürerken başka dosyalarda bastığınız stage tuşları sıraya alınır. Okumalar 30 saniyeyle, stage, unstage ve commit 10 dakikayla sınırlıdır.
+- Git arka planda çalışır, aynı anda tek iş yürür. Bir stage sürerken başka dosyalarda bastığınız stage tuşları sıraya alınır. Okumalar 30 saniyeyle, stage, unstage, commit ve dal geçişi 10 dakikayla sınırlıdır. Pencerenin iş parçacığı git'i beklemez.
 - İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. Commit oluştuktan sonraki bir hook durdurulursa commit'in atıldığı yazılır. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner. Terminal penceresi kapanırsa program kendiliğinden sonlanır.
 - Gezinmek repoya yazmaz: `textconv` ve `fsmonitor` programları bu sırada çalıştırılmaz. Temizleme filtreleri (`filter.*.clean`, örneğin Git LFS) git'in karşılaştırması için gerekli olduğundan çalışabilir.
 - Git ve hook'lar terminalden ayrı bir oturumda çalışır, ekranın üzerine yazamaz.
@@ -68,8 +97,9 @@ Dosyalar yola göre sıralıdır. Stage veya unstage edilen dosya yerinde kalır
 | --- | --- |
 | `src/process.rs` | Süreç çalıştırma, zaman ve boyut sınırı, iptal |
 | `src/git.rs`, `src/git/` | Git komutları ve çıktılarının okunması |
-| `src/app.rs`, `src/app/` | Ekranın durumu, tuşlar, arka plan işleri |
-| `src/ui.rs`, `src/ui/` | Çizim |
+| `src/app.rs`, `src/app/` | Terminalin ve pencerenin ortak durumu, tuşlar, dal grafiği, arka plan işleri |
+| `src/ui.rs`, `src/ui/` | Terminal ekranının çizimi |
+| `src/gui.rs`, `src/gui/` | Pencere (GPUI, yalnızca `gui` özelliğiyle) |
 | `src/terminal.rs` | Terminalin açılıp kapanması, olay döngüsü |
 
 Denetimler:
@@ -78,20 +108,28 @@ Denetimler:
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
+cargo clippy --locked --all-targets --features gui -- -D warnings
+cargo test --locked --features gui
 ```
 
 ## Sınırlar
 
-- **macOS'ta denenmedi.** Linux'ta geliştirildi ve denendi. Kod macOS (Apple Silicon) hedefi için yalnızca derleme denetiminden (`cargo clippy --target aarch64-apple-darwin`) geçirildi, orada çalıştırılmadı.
-- Stage ve unstage dosya bütünüyle yapılır, satır veya parça seçilemez.
-- Dal değiştirme, dal grafiği, arama, stash, amend, fetch ve çakışma çözme ekranı yoktur. Geçmişte commit mesajının yalnızca ilk satırı görünür.
+- **macOS'ta denenmedi.** Linux'ta geliştirildi. Kod macOS (Apple Silicon) hedefi için `gui` ile ve `gui` olmadan yalnızca derleme denetiminden geçirildi. Pencere orada hiç açılmadı, `⌘` kısayolları ve menü denenmedi. Mac'te ilk derlemenin Metal gölgelendiricileri için Xcode komut satırı araçlarını isteyebileceğini hesaba katabilirsiniz.
+- Pencere Linux'ta sanal bir X11 ekranında (Xvfb) ve yazılımla çizimle denendi. Wayland, gerçek ekran kartı ve sistem temasının kendiliğinden izlenmesi denenmedi.
+- Parçanın içinden tek satır seçilemez. Çakışan dosyalar ve türü değişen dosyalar parçalanamaz. Parça stage edildiğinde dosyanın çalıştırma izni değişikliği stage edilmez.
+- Yalnızca var olan yerel dallara geçilir. Dal oluşturma, silme ve uzak daldan yerel dal açma yoktur.
+- Dal geçişi sürerken program kapatılırsa git durdurulur ve dosyaların bir kısmı değişmiş kalabilir.
+- Stash, amend, fetch ve çakışma çözme ekranı yoktur.
+- Arama mesaj ve yazar için ayrı ayrı en yeni 1000 eşleşmeyi gösterir, dosya içeriğinde aramaz. Arama sonuçlarında dal grafiği çizilmez.
+- Dal grafiği yalnızca penceredir ve en çok 12 şerit çizer. Tarihi ebeveyninden eski olan bir commit'in ebeveyn çizgisi çizilmeyebilir.
+- Pencerede fark metni seçilip kopyalanamaz. Hata ve mesaj metninin en son 500 satırı gösterilir. Pencere en az 560x380 boyutundadır.
 - Bir dosyanın yerini aynı adlı bir dizin aldıysa index ikisini birden tutamaz. Önce silinen dosyayı, sonra dizindekileri stage etmeniz (geri alırken tersini yapmanız) gerekir. Yanlış sırada git'in hatası gösterilir ve hiçbir şey değişmez.
 - Sparse checkout kullanan bir repoda koninin dışındaki dosyalar da stage edilebilir. `git add` bunu reddeder.
 - Alt modülün içindeki değişiklikler (`m`) buradan stage edilemez, önce alt modülde commit atmanız gerekir.
 - Çakışan dosyayı stage etmek, git'te olduğu gibi onu çözülmüş sayar. İçinde çakışma işareti kalıp kalmadığı denetlenmez.
 - Stage edilmiş değişiklik yokken commit penceresi açılmaz. Değişiklik içermeyen bir merge'i komut satırından tamamlamanız gerekir.
 - Birleştirme commit'leri yalnızca ilk ebeveynle karşılaştırılır.
-- Dışarıda yapılan değişiklikler kendiliğinden görünmez, `r` ile yenileyebilirsiniz.
+- Dışarıda yapılan değişiklikler birkaç saniye gecikmeyle görünür. Dosyanın boyutu ve değişme zamanı aynı kalırsa içerik değişikliği fark edilmez, `r` ile yenileyebilirsiniz.
 - Bir yenilemede 200'den fazla yeni commit gelirse seçili commit bulunamayabilir, imleç o zaman en üste döner.
 - Bir farkın ilk 4 MiB'ı, bir satırın ilk 2000 karakteri gösterilir. Commit mesajı 64 KiB'ı aşamaz.
 - Hook'lar ve imzalama programı terminalden soru soramaz. Parolası bellekte tutulan ya da kendi penceresini açan bir imzalama aracı gerekir. İmzalı commit denenmedi.
