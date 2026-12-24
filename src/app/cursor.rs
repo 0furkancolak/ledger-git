@@ -48,13 +48,23 @@ impl Cursor {
 }
 
 /// A scroll position without a selected row.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Scroll {
     first_visible: usize,
     height: usize,
 }
 
 impl Scroll {
+    /// Shows the last rows, however many there turn out to be.
+    pub fn at_end() -> Self {
+        Self { first_visible: usize::MAX, height: 0 }
+    }
+
+    /// Moves when the row count is known only while drawing, which then corrects the position.
+    pub fn move_unbounded(&mut self, movement: Movement) {
+        self.first_visible = moved(self.first_visible, movement, self.height, usize::MAX);
+    }
+
     pub fn move_by(&mut self, movement: Movement, row_count: usize) {
         let row = moved(self.first_visible, movement, self.height, row_count);
         self.first_visible = row.min(row_count.saturating_sub(self.height));
@@ -70,9 +80,9 @@ impl Scroll {
 fn moved(row: usize, movement: Movement, page: usize, row_count: usize) -> usize {
     match movement {
         Movement::Up => row.saturating_sub(1),
-        Movement::Down => row + 1,
+        Movement::Down => row.saturating_add(1),
         Movement::PageUp => row.saturating_sub(page),
-        Movement::PageDown => row + page,
+        Movement::PageDown => row.saturating_add(page),
         Movement::First => 0,
         Movement::Last => row_count.saturating_sub(1),
     }

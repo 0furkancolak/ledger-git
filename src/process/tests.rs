@@ -54,6 +54,17 @@ fn passes_input_and_collects_both_streams() {
 }
 
 #[test]
+fn a_process_gets_a_session_without_the_terminal() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut command = shell("read line", directory.path());
+    let mut child = detach_from_terminal(&mut command).stdin(Stdio::piped()).spawn().unwrap();
+    let pid = Pid::from_child(&child);
+    assert_eq!(rustix::process::getsid(Some(pid)).unwrap(), pid);
+    assert_eq!(rustix::process::getpgid(Some(pid)).unwrap(), pid);
+    terminate_group(&mut child).unwrap();
+}
+
+#[test]
 fn a_timeout_stops_the_whole_group() {
     let directory = tempfile::tempdir().unwrap();
     let mut command = shell(BACKGROUND_SLEEP, directory.path());

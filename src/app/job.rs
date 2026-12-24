@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread::{self, JoinHandle};
 
 use super::FileEntry;
+use crate::git::actions::CommitOutcome;
 use crate::git::diff::DiffLine;
 use crate::git::history::Commit;
 use crate::git::status::WorkingTree;
@@ -33,7 +34,8 @@ pub enum Findings {
     Commits(Vec<Commit>),
     CommitFiles(Vec<FileChange>),
     Diff(Vec<DiffLine>),
-    ActionDone,
+    IndexChanged,
+    Committed(CommitOutcome),
 }
 
 impl Job {
@@ -47,17 +49,17 @@ impl Job {
             Self::ReadDiff(entry) => {
                 repository.diff(&entry.comparison, &entry.change, cancel).map(Findings::Diff)
             }
-            Self::Act(action) => action.run(repository, cancel).map(|()| Findings::ActionDone),
+            Self::Act(action) => action.run(repository, cancel),
         }
     }
 }
 
 impl Action {
-    fn run(&self, repository: &Repository, cancel: &CancelToken) -> Result<(), GitError> {
+    fn run(&self, repository: &Repository, cancel: &CancelToken) -> Result<Findings, GitError> {
         match self {
-            Self::Stage(change) => repository.stage(change, cancel),
-            Self::Unstage(change) => repository.unstage(change, cancel),
-            Self::Commit { message } => repository.commit(message, cancel),
+            Self::Stage(change) => repository.stage(change, cancel).map(|()| Findings::IndexChanged),
+            Self::Unstage(change) => repository.unstage(change, cancel).map(|()| Findings::IndexChanged),
+            Self::Commit { message } => repository.commit(message, cancel).map(Findings::Committed),
         }
     }
 }

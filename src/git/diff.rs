@@ -1,5 +1,8 @@
 //! Diffs as classified lines, ready to be coloured.
 
+use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::path::Path;
 use std::process::Command;
 
 use super::{
@@ -13,6 +16,9 @@ mod tests;
 
 /// `git diff --no-index` reports "files differ" with this exit code.
 const FILES_DIFFER: i32 = 1;
+
+/// Characters with a meaning in a `glob` pathspec.
+const GLOB_CHARACTERS: &[u8] = b"*?[]\\";
 
 /// Which two versions of a file are compared.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,7 +61,7 @@ impl Repository {
         match comparison {
             Comparison::Commit { id } => {
                 let mut command = self.commit_diff_command();
-                command.args(["--patch", "--no-ext-diff", id]);
+                command.args(["--patch", "--no-ext-diff", "--no-textconv", id]);
                 read_diff(with_paths(&mut command, change), cancel)
             }
             Comparison::HeadToIndex => {
@@ -70,10 +76,18 @@ impl Repository {
         }
     }
 
-    /// Overrides only the settings that would make the output something other than a patch.
+    /// Overrides the settings that would make the output something other than a patch, and
+    /// text conversion, which runs programs and may store their results in the repository.
     fn diff_command(&self) -> Command {
         let mut command = self.reading_command();
-        command.args(["diff", "--no-color", "--no-ext-diff", "--submodule=short", "--find-renames"]);
+        command.args([
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--submodule=short",
+            "--find-renames",
+        ]);
         command
     }
 
@@ -105,7 +119,38 @@ impl Repository {
 }
 
 fn with_paths<'a>(command: &'a mut Command, change: &FileChange) -> &'a mut Command {
-    command.arg("--").args(change.paths_to_compare())
+    command.arg("--").args(pathspecs(change))
+}
+
+/// Matches exactly the changed file. A path alone also matches everything below it, which
+/// matters when a file was replaced by a directory of the same name.
+fn pathspecs(change: &FileChange) -> Vec<OsString> {
+    // Both sides are needed to recognise a rename. When one contains the other they cannot
+    // be told apart from their neighbours, so the new file is shown on its own.
+    let original = change
+        .original_path
+        .as_ref()
+        .filter(|original| !original.starts_with(&change.path) && !change.path.starts_with(original));
+    std::iter::once(&change.path)
+        .chain(original)
+        .flat_map(|path| [pathspec(b":(literal)", path, b""), excluded_contents(path)])
+        .collect()
+}
+
+/// The contents are excluded by a pattern, because the literal `dir/` also matches a submodule.
+fn excluded_contents(path: &Path) -> OsString {
+    let mut escaped = Vec::new();
+    for byte in path.as_os_str().as_bytes() {
+        if GLOB_CHARACTERS.contains(byte) {
+            escaped.push(b'\\');
+        }
+        escaped.push(*byte);
+    }
+    pathspec(b":(exclude,glob)", Path::new(OsStr::from_bytes(&escaped)), b"/**")
+}
+
+fn pathspec(magic: &[u8], path: &Path, suffix: &[u8]) -> OsString {
+    OsString::from_vec([magic, path.as_os_str().as_bytes(), suffix].concat())
 }
 
 fn read_diff(command: &mut Command, cancel: &CancelToken) -> Result<Vec<DiffLine>, GitError> {

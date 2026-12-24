@@ -46,6 +46,14 @@ fn reads_conflicts_and_untracked_files() {
 }
 
 #[test]
+fn edits_inside_a_submodule_are_told_apart_from_its_new_commits() {
+    let records = format!("1 .M S.MU {HASHES} edited\x001 .M SCM. {HASHES} moved\0");
+    let tree = parse(records.as_bytes()).unwrap();
+    assert_eq!(tree.unstaged[0].kind, ChangeKind::SubmoduleContent);
+    assert_eq!(tree.unstaged[1].kind, ChangeKind::Modified);
+}
+
+#[test]
 fn malformed_records_are_errors() {
     for output in
         ["x", "9 what\0", "1 M. short\0", "1 ?? N... 1 1 1 a b path\0", "2 R. N... 1 1 1 a b R1 new\0"]

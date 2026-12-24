@@ -3,9 +3,10 @@
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Flex, Layout, Position, Rect};
 use ratatui::style::{Color, Style, Stylize};
-use ratatui::text::Line;
-use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
+use ratatui::text::{Line, Span};
+use ratatui::widgets::{Block, Clear, Paragraph};
 
+use crate::app::cursor::Scroll;
 use crate::app::message::MessageEditor;
 use crate::text::printable_line;
 
@@ -31,13 +32,34 @@ pub fn draw_commit_message(frame: &mut Frame, message: &MessageEditor) {
     }
 }
 
-/// Long output, such as that of a hook, usually ends with the reason, so the end is shown.
-pub fn draw_error(frame: &mut Frame, explanation: &str) {
-    let inner = draw_window(frame, " Error ", " Any key closes ", Color::Red, ERROR_HEIGHT);
-    let lines: Vec<_> = explanation.lines().map(|line| Line::from(printable_line(line.as_bytes()))).collect();
-    let skipped = lines.len().saturating_sub(inner.height.into());
-    let text: Vec<_> = lines.into_iter().skip(skipped).collect();
-    frame.render_widget(Paragraph::new(text).wrap(Wrap { trim: false }), inner);
+pub fn draw_error(frame: &mut Frame, explanation: &str, scroll: &mut Scroll) {
+    let keys = " ↑↓ scroll  Any other key closes ";
+    let inner = draw_window(frame, " Error ", keys, Color::Red, ERROR_HEIGHT);
+    let rows: Vec<String> = explanation
+        .lines()
+        .flat_map(|line| wrapped(&printable_line(line.as_bytes()), inner.width.into()))
+        .collect();
+    let visible = scroll.visible_rows(inner.height.into(), rows.len());
+    let lines: Vec<_> = rows[visible].iter().map(|row| Line::from(row.as_str())).collect();
+    frame.render_widget(Paragraph::new(lines), inner);
+}
+
+/// Breaks a line into rows itself, because scrolling needs to know how many there are.
+fn wrapped(line: &str, width: usize) -> Vec<String> {
+    let mut rows = Vec::new();
+    let mut row = String::new();
+    let mut row_width = 0;
+    for character in line.chars() {
+        let character_width = Span::from(character.to_string()).width();
+        if row_width + character_width > width && row_width > 0 {
+            rows.push(std::mem::take(&mut row));
+            row_width = 0;
+        }
+        row_width += character_width;
+        row.push(character);
+    }
+    rows.push(row);
+    rows
 }
 
 fn draw_window(frame: &mut Frame, title: &str, keys: &str, color: Color, height: u16) -> Rect {

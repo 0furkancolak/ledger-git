@@ -8,6 +8,7 @@ use std::path::Path;
 use std::thread;
 
 use common::{TestRepository, is_running, recorded_pid, wait_until};
+use ledger_git::git::actions::CommitOutcome;
 use ledger_git::git::diff::{Comparison, DiffLine, LineKind};
 use ledger_git::git::history::PAGE_SIZE;
 use ledger_git::git::status::WorkingTree;
@@ -317,4 +318,154 @@ fn a_locked_index_is_reported() {
     let error = repository.stage(&change, &token()).unwrap_err();
     assert!(error.to_string().contains("index.lock"));
     assert!(test.file(".git/index.lock").exists());
+}
+
+/// The tracked file `a` was replaced by a directory with two new files.
+fn repository_with_a_file_turned_directory() -> TestRepository {
+    let test = TestRepository::with_commit(&[("a", "old\n")]);
+    fs::remove_file(test.file("a")).unwrap();
+    test.write("a/x", "x\n");
+    test.write("a/y", "y\n");
+    test
+}
+
+fn paths(changes: &[FileChange]) -> Vec<&str> {
+    changes.iter().map(|change| change.path.to_str().unwrap()).collect()
+}
+
+#[test]
+fn a_file_turned_directory_is_staged_and_unstaged_one_entry_at_a_time() {
+    let test = repository_with_a_file_turned_directory();
+    let repository = test.open();
+    repository.stage(find(&status(&repository).unstaged, "a"), &token()).unwrap();
+    let tree = status(&repository);
+    assert_eq!((paths(&tree.staged), paths(&tree.unstaged)), (vec!["a"], vec!["a/x", "a/y"]));
+
+    repository.stage(find(&tree.unstaged, "a/x"), &token()).unwrap();
+    let tree = status(&repository);
+    assert_eq!((paths(&tree.staged), paths(&tree.unstaged)), (vec!["a", "a/x"], vec!["a/y"]));
+
+    // The index cannot hold both `a` and `a/x`, so nothing may change.
+    assert!(repository.unstage(find(&tree.staged, "a"), &token()).is_err());
+    assert_eq!(status(&repository), tree);
+    repository.unstage(find(&tree.staged, "a/x"), &token()).unwrap();
+    repository.unstage(find(&status(&repository).staged, "a"), &token()).unwrap();
+    assert!(status(&repository).staged.is_empty());
+}
+
+#[test]
+fn staging_below_a_tracked_file_does_not_remove_that_file() {
+    let test = repository_with_a_file_turned_directory();
+    let repository = test.open();
+    let tree = status(&repository);
+    assert!(repository.stage(find(&tree.unstaged, "a/x"), &token()).is_err());
+    assert_eq!(status(&repository), tree);
+}
+
+#[test]
+fn the_diff_of_a_file_turned_directory_shows_only_that_file() {
+    let test = repository_with_a_file_turned_directory();
+    test.git(["add", "--all"]);
+    let repository = test.open();
+    let staged = status(&repository).staged;
+    let diff = repository.diff(&Comparison::HeadToIndex, find(&staged, "a"), &token()).unwrap();
+    assert_eq!((texts(&diff, LineKind::Removed), texts(&diff, LineKind::Added)), (vec!["-old"], vec![]));
+
+    test.git(["commit", "--quiet", "--message=Directory"]);
+    let id = status(&repository).head.unwrap();
+    let files = repository.commit_files(&id, &token()).unwrap();
+    let diff = repository.diff(&Comparison::Commit { id }, find(&files, "a"), &token()).unwrap();
+    assert_eq!((texts(&diff, LineKind::Removed), texts(&diff, LineKind::Added)), (vec!["-old"], vec![]));
+}
+
+#[test]
+fn a_rename_into_a_directory_of_the_same_name_shows_only_that_file() {
+    let content = "a\nb\nc\nd\ne\n";
+    let test = TestRepository::with_commit(&[("a", content)]);
+    fs::remove_file(test.file("a")).unwrap();
+    test.write("a/moved", content);
+    test.write("a/other", "other\n");
+    test.git(["add", "--all"]);
+    let repository = test.open();
+    let staged = status(&repository).staged;
+    let rename = find(&staged, "a/moved");
+    assert_eq!(rename.kind, ChangeKind::Renamed);
+    let diff = repository.diff(&Comparison::HeadToIndex, rename, &token()).unwrap();
+    assert_eq!(texts(&diff, LineKind::Added), ["+a", "+b", "+c", "+d", "+e"]);
+}
+
+#[test]
+fn submodules_are_staged_by_commit_only() {
+    let test = TestRepository::with_commit(&[("f", "")]);
+    fs::create_dir(test.file("sub[1]")).unwrap();
+    test.git(["init", "--quiet", "sub[1]"]);
+    let commit_inside = |message: &str| {
+        let identity =
+            ["-c", "user.name=A", "-c", "user.email=a@example.invalid", "-c", "commit.gpgsign=false"];
+        let commit = ["commit", "--quiet", "--all", "--allow-empty", "--message", message];
+        test.git(["-C", "sub[1]"].into_iter().chain(identity).chain(commit));
+    };
+    test.write("sub[1]/inner", "one\n");
+    test.git(["-C", "sub[1]", "add", "inner"]);
+    commit_inside("One");
+    let repository = test.open();
+    repository.stage(find(&status(&repository).unstaged, "sub[1]/"), &token()).unwrap();
+    assert_eq!(paths(&status(&repository).staged), ["sub[1]"]);
+    repository.commit("Add submodule", &token()).unwrap();
+
+    test.write("sub[1]/inner", "two\n");
+    let tree = status(&repository);
+    let edited = find(&tree.unstaged, "sub[1]");
+    assert_eq!(edited.kind, ChangeKind::SubmoduleContent);
+    assert!(matches!(repository.stage(edited, &token()), Err(GitError::SubmoduleContent)));
+
+    commit_inside("Two");
+    let tree = status(&repository);
+    let moved = find(&tree.unstaged, "sub[1]");
+    let diff = repository.diff(&Comparison::IndexToWorkTree, moved, &token()).unwrap();
+    assert!(texts(&diff, LineKind::Added)[0].starts_with("+Subproject commit"));
+    repository.stage(moved, &token()).unwrap();
+    assert_eq!(paths(&status(&repository).staged), ["sub[1]"]);
+}
+
+#[test]
+fn a_commit_that_exists_is_not_reported_as_cancelled() {
+    let test = TestRepository::with_commit(&[("f", "")]);
+    test.install_hook("post-commit", "echo $$ > .git/pid; sleep 300");
+    test.write("f", "changed\n");
+    test.git(["add", "f"]);
+    let repository = test.open();
+    let cancel = token();
+    let outcome = thread::scope(|scope| {
+        let commit = scope.spawn(|| repository.commit("Message", &cancel));
+        wait_until("the hook runs", || recorded_pid(&test.file(".git/pid")).is_some());
+        cancel.cancel();
+        commit.join().unwrap().unwrap()
+    });
+    assert_eq!(outcome, CommitOutcome::HooksInterrupted);
+    assert_eq!(test.commit_count(), 2);
+}
+
+#[test]
+fn looking_around_neither_writes_nor_runs_configured_programs() {
+    let test = TestRepository::with_commit(&[("f", "one\n"), (".gitattributes", "f diff=tc\n")]);
+    test.install_hook("spy", "touch .git/ran; cat \"$1\" 2>/dev/null");
+    let spy = test.file(".git/hooks/spy");
+    let spy = spy.to_str().unwrap();
+    test.write("f", "two\n");
+    test.git(["commit", "--quiet", "--all", "--message=Two"]);
+    for (name, value) in
+        [("diff.tc.textconv", spy), ("diff.tc.cachetextconv", "true"), ("core.fsmonitor", spy)]
+    {
+        test.git(["config", name, value]);
+    }
+    let repository = test.open();
+    let id = status(&repository).head.unwrap();
+    let files = repository.commit_files(&id, &token()).unwrap();
+    repository.diff(&Comparison::Commit { id }, &files[0], &token()).unwrap();
+    test.write("f", "three\n");
+    let tree = status(&repository);
+    repository.diff(&Comparison::IndexToWorkTree, &tree.unstaged[0], &token()).unwrap();
+    assert!(!test.file(".git/ran").exists());
+    assert!(!test.file(".git/refs/notes").exists());
 }

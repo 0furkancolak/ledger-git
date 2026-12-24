@@ -73,7 +73,8 @@ fn read_tracked(
     tree: &mut WorkingTree,
 ) -> Result<(), GitError> {
     let path = last_field(record, field_count)?;
-    let Some(&[index_state, file_state]) = record.split(|byte| *byte == b' ').nth(1) else {
+    let mut fields = record.split(|byte| *byte == b' ').skip(1);
+    let (Some(&[index_state, file_state]), Some(submodule)) = (fields.next(), fields.next()) else {
         return Err(MALFORMED);
     };
     for (state, side) in [(index_state, &mut tree.staged), (file_state, &mut tree.unstaged)] {
@@ -82,7 +83,17 @@ fn read_tracked(
             side.push(change(kind, path, original));
         }
     }
+    if has_only_inner_changes(submodule)
+        && let Some(change) = tree.unstaged.last_mut().filter(|_| file_state == b'M')
+    {
+        change.kind = ChangeKind::SubmoduleContent;
+    }
     Ok(())
+}
+
+/// The field is `N...` for files and `S<c><m><u>` for submodules, where `C` means a new commit.
+fn has_only_inner_changes(submodule: &[u8]) -> bool {
+    submodule.starts_with(b"S.")
 }
 
 fn last_field(record: &[u8], field_count: usize) -> Result<&[u8], GitError> {

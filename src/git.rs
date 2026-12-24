@@ -24,7 +24,7 @@ const MESSAGE_LIMIT: usize = 64 * 1024;
 
 /// The repository is chosen by path only. These would silently redirect git elsewhere,
 /// for example when the program is started from a hook.
-const REDIRECTING_VARIABLES: [&str; 7] = [
+const REDIRECTING_VARIABLES: [&str; 11] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",
@@ -32,6 +32,11 @@ const REDIRECTING_VARIABLES: [&str; 7] = [
     "GIT_PREFIX",
     "GIT_NAMESPACE",
     "GIT_OBJECT_DIRECTORY",
+    // These change the meaning of paths instead.
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
 ];
 
 #[derive(Debug)]
@@ -44,6 +49,7 @@ pub enum GitError {
     OutputTooLarge,
     EmptyMessage,
     MessageTooLong,
+    SubmoduleContent,
 }
 
 impl GitError {
@@ -60,6 +66,9 @@ impl fmt::Display for GitError {
             Self::Rejected(explanation) => write!(f, "{explanation}"),
             Self::UnexpectedOutput(what) => write!(f, "git printed an unexpected {what}"),
             Self::OutputTooLarge => write!(f, "git printed more than {} MiB", LIST_LIMIT / 1024 / 1024),
+            Self::SubmoduleContent => {
+                write!(f, "these changes are inside a submodule; commit them there first")
+            }
             Self::EmptyMessage => write!(f, "the commit message is empty"),
             Self::MessageTooLong => write!(f, "the commit message is over {} KiB", MESSAGE_LIMIT / 1024),
         }
@@ -87,6 +96,8 @@ pub enum ChangeKind {
     TypeChanged,
     Untracked,
     Conflicted,
+    /// Edits inside a submodule, which only a commit made there can record.
+    SubmoduleContent,
 }
 
 impl ChangeKind {
@@ -117,16 +128,10 @@ pub struct FileChange {
 }
 
 impl FileChange {
-    /// Git recognises a rename or copy only when it is given both paths.
-    fn paths_to_compare(&self) -> impl Iterator<Item = &Path> {
-        std::iter::once(self.path.as_path()).chain(self.original_path.as_deref())
-    }
-
-    /// A rename changes both of its paths. A copy leaves its original as it was, so
-    /// staged changes of that file must not be affected.
-    fn paths_to_update(&self) -> impl Iterator<Item = &Path> {
-        let moved_from = self.original_path.as_deref().filter(|_| self.kind == ChangeKind::Renamed);
-        std::iter::once(self.path.as_path()).chain(moved_from)
+    /// The path a rename emptied. A copy leaves its original as it was, so staged changes
+    /// of that file must not be affected.
+    fn moved_from(&self) -> Option<&Path> {
+        self.original_path.as_deref().filter(|_| self.kind == ChangeKind::Renamed)
     }
 }
 
@@ -164,19 +169,12 @@ impl Repository {
         command
     }
 
-    /// For commands that take paths. Git passes this setting on to hooks as well,
-    /// where it would change their own path patterns, so commits must not use it.
-    fn path_command(&self) -> Command {
-        let mut command = self.command();
-        command.arg("--literal-pathspecs");
-        command
-    }
-
-    /// Reading must not take the index lock away from a git command run elsewhere.
+    /// Looking around must not write to the repository, run its hooks, or take the index
+    /// lock away from a git command run elsewhere.
     fn reading_command(&self) -> Command {
-        let mut command = self.path_command();
+        let mut command = self.command();
         // By default git prints non-ASCII letters in diff headers as octal codes.
-        command.args(["--no-optional-locks", "-c", "core.quotePath=false"]);
+        command.args(["--no-optional-locks", "-c", "core.quotePath=false", "-c", "core.fsmonitor=false"]);
         command
     }
 }

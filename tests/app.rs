@@ -268,3 +268,80 @@ fn any_screen_size_can_be_drawn() {
         screen.draw();
     }
 }
+
+#[test]
+fn the_end_of_a_long_hook_explanation_is_visible() {
+    let test = TestRepository::empty();
+    test.install_hook(
+        "pre-commit",
+        "echo FIRST-LINE; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14; do printf '%0100d\\n' $i; done; echo REASON-AT-END; exit 1",
+    );
+    test.write("f", "x\n");
+    test.git(["add", "f"]);
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Char('c'));
+    screen.type_text("Draft");
+    screen.press_control('s');
+    screen.settle();
+    screen.assert_shows("REASON-AT-END");
+    screen.press(KeyCode::Home);
+    screen.draw();
+    screen.assert_shows("FIRST-LINE");
+    screen.press(KeyCode::End);
+    screen.draw();
+    screen.assert_shows("REASON-AT-END");
+    screen.press(KeyCode::Esc);
+    screen.draw();
+    screen.assert_hides("REASON-AT-END");
+}
+
+#[test]
+fn escape_during_a_late_hook_reports_the_commit() {
+    let test = TestRepository::empty();
+    test.install_hook("post-commit", "echo $$ > .git/pid; sleep 300");
+    test.write("f", "x\n");
+    test.git(["add", "f"]);
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Char('c'));
+    screen.type_text("Late");
+    screen.press_control('s');
+    wait_until("the hook runs", || {
+        screen.app.advance();
+        recorded_pid(&test.file(".git/pid")).is_some()
+    });
+    screen.press(KeyCode::Esc);
+    screen.settle();
+    screen.assert_shows("Committed, but its last hook was stopped");
+    screen.assert_hides("Cancelled");
+    assert_eq!(screen.app.message.text(), "");
+}
+
+#[test]
+fn a_cancelled_diff_does_not_look_like_it_is_loading() {
+    let test = TestRepository::with_commit(&[("f", "one\n"), (".gitattributes", "f filter=slow\n")]);
+    // Another size lets `git status` see the change without running the filter.
+    test.write("f", "longer\n");
+    let mut screen = Screen::open(&test);
+    test.git(["config", "filter.slow.clean", "touch .git/started; sleep 300"]);
+    screen.press(KeyCode::Char('r'));
+    wait_until("the filter runs", || {
+        screen.app.advance();
+        test.file(".git/started").exists()
+    });
+    screen.press(KeyCode::Esc);
+    screen.settle();
+    screen.assert_shows("Cancelled");
+    screen.assert_hides("Loading");
+}
+
+#[test]
+fn control_s_outside_the_commit_dialog_stages_nothing() {
+    let test = TestRepository::with_commit(&[("f", "one\n")]);
+    test.write("f", "two\n");
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Tab);
+    screen.press_control('s');
+    screen.settle();
+    screen.assert_shows("[ ] M f");
+    assert_eq!(test.git(["diff", "--cached", "--name-only"]), "");
+}

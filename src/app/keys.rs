@@ -21,14 +21,21 @@ impl App {
             self.should_quit = true;
             return;
         }
-        match self.dialog {
-            Dialog::Error(_) => self.dialog = Dialog::None,
+        match &mut self.dialog {
+            Dialog::Error { scroll, .. } => match movement_for(key) {
+                Some(movement) => scroll.move_unbounded(movement),
+                None => self.dialog = Dialog::None,
+            },
             Dialog::CommitMessage => self.handle_message_key(key),
             Dialog::None => self.handle_main_key(key),
         }
     }
 
     fn handle_main_key(&mut self, key: &KeyEvent) {
+        // Ctrl+S belongs to the commit dialog; here it must not stage anything.
+        if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+            return;
+        }
         if let Some(movement) = movement_for(key) {
             self.move_in_focused_panel(movement);
             return;

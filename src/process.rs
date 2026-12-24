@@ -101,7 +101,7 @@ pub fn run(command: &mut Command, request: Request, cancel: &CancelToken) -> Res
     }
     let stdin = if request.stdin.is_some() { Stdio::piped() } else { Stdio::null() };
     let mut child =
-        command.process_group(0).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        detach_from_terminal(command).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
 
     feed_stdin(&mut child, request.stdin);
     let stdout = Capture::start(child.stdout.take(), request.output_limit, request.overflow);
@@ -114,6 +114,14 @@ pub fn run(command: &mut Command, request: Request, cancel: &CancelToken) -> Res
     let (stdout, stdout_completeness) = stdout.finish();
     let (stderr, _) = stderr.finish();
     Ok(Output { status, stdout, stdout_completeness, stderr })
+}
+
+/// A session of its own has no terminal, so a hook cannot draw over the screen through
+/// `/dev/tty`. It is also a process group of its own, which `terminate_group` relies on.
+fn detach_from_terminal(command: &mut Command) -> &mut Command {
+    // SAFETY: the closure runs between fork and exec, where only async-signal-safe calls are
+    // allowed. It makes a single `setsid` system call and does not allocate.
+    unsafe { command.pre_exec(|| Ok(rustix::process::setsid().map(drop)?)) }
 }
 
 fn feed_stdin(child: &mut Child, input: Option<Vec<u8>>) {

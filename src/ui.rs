@@ -30,10 +30,10 @@ pub fn draw(frame: &mut Frame, app: &mut App) {
     draw_diff(frame, diff, &mut app.diff, selected_file, app.focus);
     draw_footer(frame, footer, app);
 
-    match &app.dialog {
+    match &mut app.dialog {
         Dialog::None => {}
         Dialog::CommitMessage => dialogs::draw_commit_message(frame, &app.message),
-        Dialog::Error(explanation) => dialogs::draw_error(frame, explanation),
+        Dialog::Error { explanation, scroll } => dialogs::draw_error(frame, explanation, scroll),
     }
 }
 
@@ -128,6 +128,7 @@ fn kind_mark(kind: ChangeKind) -> (&'static str, Color) {
         ChangeKind::TypeChanged => ("T", Color::Magenta),
         ChangeKind::Untracked => ("?", Color::Green),
         ChangeKind::Conflicted => ("U", Color::LightRed),
+        ChangeKind::SubmoduleContent => ("m", Color::Yellow),
     }
 }
 

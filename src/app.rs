@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use crate::git::actions::CommitOutcome;
 use crate::git::diff::{Comparison, DiffLine};
 use crate::git::history::{Commit, PAGE_SIZE};
 use crate::git::status::WorkingTree;
@@ -38,7 +39,7 @@ pub enum Panel {
 pub enum Dialog {
     None,
     CommitMessage,
-    Error(String),
+    Error { explanation: String, scroll: Scroll },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,7 +248,18 @@ impl App {
                     self.diff.lines = Some(lines);
                 }
             }
-            Findings::ActionDone => self.apply_completed_action(job),
+            Findings::IndexChanged => {
+                let is_staging = matches!(job, Job::Act(Action::Stage(_)));
+                self.notice = if is_staging { "Staged" } else { "Unstaged" }.to_owned();
+            }
+            Findings::Committed(outcome) => {
+                self.message.clear();
+                self.notice = match outcome {
+                    CommitOutcome::Completed => "Committed",
+                    CommitOutcome::HooksInterrupted => "Committed, but its last hook was stopped",
+                }
+                .to_owned();
+            }
         }
     }
 
@@ -262,7 +274,8 @@ impl App {
             self.notice = error.to_string();
         } else {
             self.notice = "Failed".to_owned();
-            self.dialog = Dialog::Error(error.to_string());
+            // Hooks usually explain themselves in their last lines.
+            self.dialog = Dialog::Error { explanation: error.to_string(), scroll: Scroll::at_end() };
         }
     }
 
@@ -283,18 +296,6 @@ impl App {
             let entry = |change| FileEntry { comparison: comparison.clone(), change };
             self.show_files(changes.into_iter().map(entry).collect());
         }
-    }
-
-    fn apply_completed_action(&mut self, job: &Job) {
-        let Job::Act(action) = job else { return };
-        self.notice = match action {
-            Action::Stage(_) => "Staged".to_owned(),
-            Action::Unstage(_) => "Unstaged".to_owned(),
-            Action::Commit { .. } => {
-                self.message.clear();
-                "Committed".to_owned()
-            }
-        };
     }
 
     fn show_files(&mut self, entries: Vec<FileEntry>) {
@@ -367,7 +368,11 @@ impl App {
         if matches!(running.job(), Job::ReadCommits { .. }) {
             self.history.paging = Paging::Stopped;
         }
+        if matches!(running.job(), Job::ReadDiff(_)) && self.diff.lines.is_none() {
+            self.diff.lines = Some(vec![DiffLine::note("Cancelled, r reloads")]);
+        }
         running.cancel();
+        // An action may still turn out to have finished; `apply` has the last word.
         self.notice = "Cancelled".to_owned();
     }
 

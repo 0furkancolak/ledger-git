@@ -42,18 +42,20 @@ Geçmişin ilk satırı commit edilmemiş değişikliklerdir. `[x]` stage edilmi
 | `s`, `u` | Yalnızca stage eder, yalnızca unstage eder (Files paneli) |
 | `c` | Commit mesajı penceresini açar. `Ctrl+S` commit atar, `Esc` metni saklayıp kapatır |
 | `r` | Repoyu yeniden okur |
-| `Esc` | Çalışan git komutunu iptal eder |
+| `Esc` | Çalışan git komutunu iptal eder. Hata penceresinde `↑` `↓` kaydırır, diğer tuşlar kapatır |
 | `q` | Çıkar. Bir işlem sürüyorsa önce `Esc` ister |
 | `Ctrl+C` | Hemen çıkar ve süren işlemi iptal eder |
 
 ## Nasıl çalışır
 
 - Bütün işler `git` komutuyla yapılır, bu yüzden hook'larınız ve git ayarlarınız geçerlidir. Çıktı `--porcelain=v2 -z` gibi makine için tasarlanmış biçimlerde okunur.
-- Dosya yolları kabuktan geçmez, `--` işaretinden sonra ve desen sayılmadan verilir. Boşluk, satır sonu, Türkçe harf veya `*` içeren adlar bu nedenle sorunsuzdur.
+- Dosya yolları kabuktan geçmez, `--` işaretinden sonra verilir ve desen sayılmaz. Stage ve unstage yalnızca seçilen girdiyi değiştirir. Boşluk, satır sonu, Türkçe harf veya `*` içeren adlar bu nedenle sorunsuzdur.
 - Commit mesajı standart girdiden gider. Hook commit'i reddederse çıktısı gösterilir ve mesajınız kaybolmaz.
 - Geçmiş 200'lük sayfalarla, listede ilerledikçe yüklenir.
 - Git arka planda çalışır, aynı anda tek iş yürür. Okumalar 30 saniyeyle, stage, unstage ve commit 10 dakikayla sınırlıdır.
-- İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner. Terminal penceresi kapanırsa program kendiliğinden sonlanır.
+- İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. Commit oluştuktan sonraki bir hook durdurulursa commit'in atıldığı yazılır. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner. Terminal penceresi kapanırsa program kendiliğinden sonlanır.
+- Gezinmek repoya yazmaz: `textconv` ve `fsmonitor` programları bu sırada çalıştırılmaz. Temizleme filtreleri (`filter.*.clean`, örneğin Git LFS) git'in karşılaştırması için gerekli olduğundan çalışabilir.
+- Git ve hook'lar terminalden ayrı bir oturumda çalışır, ekranın üzerine yazamaz.
 - Dosya içeriğindeki ve adlardaki kontrol karakterleri kaçışlı yazılır, terminale komut olarak ulaşmaz.
 
 | Dosya | Konu |
@@ -77,6 +79,8 @@ cargo test --locked
 - **macOS'ta denenmedi.** Linux'ta geliştirildi ve denendi. Kod macOS (Apple Silicon) hedefi için yalnızca derleme denetiminden (`cargo clippy --target aarch64-apple-darwin`) geçirildi, orada çalıştırılmadı.
 - Stage ve unstage dosya bütünüyle yapılır, satır veya parça seçilemez.
 - Dal değiştirme, dal grafiği, arama, stash, amend, fetch ve çakışma çözme ekranı yoktur. Geçmişte commit mesajının yalnızca ilk satırı görünür.
+- Bir dosyanın yerini aynı adlı bir dizin aldıysa index ikisini birden tutamaz. Önce silinen dosyayı, sonra dizindekileri stage etmeniz (geri alırken tersini yapmanız) gerekir. Yanlış sırada git'in hatası gösterilir ve hiçbir şey değişmez.
+- Alt modülün içindeki değişiklikler (`m`) buradan stage edilemez, önce alt modülde commit atmanız gerekir.
 - Çakışan dosyayı stage etmek, git'te olduğu gibi onu çözülmüş sayar. İçinde çakışma işareti kalıp kalmadığı denetlenmez.
 - Stage edilmiş değişiklik yokken commit penceresi açılmaz. Değişiklik içermeyen bir merge'i komut satırından tamamlamanız gerekir.
 - Birleştirme commit'leri yalnızca ilk ebeveynle karşılaştırılır.
