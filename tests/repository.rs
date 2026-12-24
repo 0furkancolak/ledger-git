@@ -8,11 +8,11 @@ use std::path::Path;
 use std::thread;
 
 use common::{TestRepository, is_running, recorded_pid, wait_until};
-use git_client::git::diff::{Comparison, DiffLine, LineKind};
-use git_client::git::history::PAGE_SIZE;
-use git_client::git::status::WorkingTree;
-use git_client::git::{ChangeKind, FileChange, GitError, Repository};
-use git_client::process::CancelToken;
+use ledger_git::git::diff::{Comparison, DiffLine, LineKind};
+use ledger_git::git::history::PAGE_SIZE;
+use ledger_git::git::status::WorkingTree;
+use ledger_git::git::{ChangeKind, FileChange, GitError, Repository};
+use ledger_git::process::CancelToken;
 
 const AWKWARD_NAMES: [&str; 9] = [
     "with space.txt",

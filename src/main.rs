@@ -1,8 +1,8 @@
 use std::io::{self, Write};
 use std::process::ExitCode;
 
-use git_client::cli::{self, Invocation};
-use git_client::terminal;
+use ledger_git::cli::{self, Invocation};
+use ledger_git::terminal;
 
 fn main() -> ExitCode {
     let outcome = match cli::parse(std::env::args_os().skip(1)) {
@@ -11,7 +11,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Ok(Invocation::ShowVersion) => {
-            println!("git-client {}", env!("CARGO_PKG_VERSION"));
+            println!("ledger-git {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Ok(Invocation::Open(path)) => terminal::run(&path),
@@ -22,7 +22,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // `eprintln!` would panic if the terminal window was closed.
-            let _ = writeln!(io::stderr(), "git-client: {error}");
+            let _ = writeln!(io::stderr(), "ledger-git: {error}");
             ExitCode::FAILURE
         }
     }

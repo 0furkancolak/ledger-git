@@ -1,4 +1,4 @@
-# git-client
+# ledger-git
 
 Terminalde çalışan küçük bir git istemcisi. Commit geçmişini, değişen dosyaları ve renkli farkı tek ekranda gösterir. Dosyaları stage ve unstage edebilir, mesaj yazıp commit atabilirsiniz.
 
@@ -11,7 +11,7 @@ Rust 1.88 veya üstü ve `git` 2.31 veya üstü gerekir. Program git 2.43 ile de
 ```sh
 cargo run --release              # bulunduğunuz dizindeki repo
 cargo run --release -- ~/projem  # başka bir repo
-cargo install --path .           # git-client komutu olarak kurar
+cargo install --path .           # ledger-git komutu olarak kurar
 ```
 
 Örnek ekran:

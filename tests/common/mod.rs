@@ -11,7 +11,7 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use git_client::git::Repository;
+use ledger_git::git::Repository;
 use tempfile::TempDir;
 
 const PATIENCE: Duration = Duration::from_secs(30);

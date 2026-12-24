@@ -5,8 +5,8 @@ mod common;
 use std::fs;
 
 use common::{TestRepository, is_running, recorded_pid, wait_until};
-use git_client::app::App;
-use git_client::ui;
+use ledger_git::app::App;
+use ledger_git::ui;
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};

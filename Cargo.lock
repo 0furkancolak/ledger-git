@@ -217,16 +217,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "git-client"
-version = "0.1.0"
-dependencies = [
- "ratatui",
- "rustix",
- "signal-hook 0.4.6",
- "tempfile",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -295,6 +285,16 @@ dependencies = [
  "hashbrown",
  "portable-atomic",
  "thiserror",
+]
+
+[[package]]
+name = "ledger-git"
+version = "0.1.0"
+dependencies = [
+ "ratatui",
+ "rustix",
+ "signal-hook 0.4.6",
+ "tempfile",
 ]
 
 [[package]]

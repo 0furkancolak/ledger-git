@@ -19,7 +19,7 @@ use rustix::process::{Pid, Signal, kill_process};
 use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
 use rustix::termios::{LocalModes, Winsize, tcgetattr, tcsetwinsize};
 
-const PROGRAM: &str = env!("CARGO_BIN_EXE_git-client");
+const PROGRAM: &str = env!("CARGO_BIN_EXE_ledger-git");
 const CONTROL_S: &[u8] = b"\x13";
 const SHOW_CURSOR: &str = "\x1b[?25h";
 const LEAVE_ALTERNATE_SCREEN: &str = "\x1b[?1049l";
@@ -188,7 +188,7 @@ fn reports_problems_without_touching_the_screen() {
     let directory = tempfile::tempdir().unwrap();
     let outside = Command::new(PROGRAM).arg(directory.path()).output().unwrap();
     assert!(!outside.status.success());
-    assert!(String::from_utf8_lossy(&outside.stderr).starts_with("git-client: "));
+    assert!(String::from_utf8_lossy(&outside.stderr).starts_with("ledger-git: "));
     assert!(outside.stdout.is_empty());
 
     let test = TestRepository::empty();
@@ -198,5 +198,5 @@ fn reports_problems_without_touching_the_screen() {
 
     let help = Command::new(PROGRAM).arg("--help").output().unwrap();
     assert!(help.status.success());
-    assert!(String::from_utf8_lossy(&help.stdout).starts_with("Usage: git-client"));
+    assert!(String::from_utf8_lossy(&help.stdout).starts_with("Usage: ledger-git"));
 }

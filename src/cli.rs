@@ -8,7 +8,7 @@ use std::path::PathBuf;
 mod tests;
 
 pub const HELP: &str = "\
-Usage: git-client [PATH]
+Usage: ledger-git [PATH]
 
 Shows the history, changed files and diffs of the repository that contains PATH
 (default: the current directory), and lets you stage, unstage and commit.
