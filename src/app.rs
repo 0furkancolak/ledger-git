@@ -32,6 +32,7 @@ use message::MessageEditor;
 use refresh::RefreshTimer;
 
 const KEY_IGNORED: &str = "Key ignored, the previous action was still running";
+const HUNK_KEY_IGNORED: &str = "Key ignored, the diff was still being read";
 const WAIT_FOR_ACTION: &str = "An action is running; press Esc to cancel it";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,6 +130,13 @@ impl App {
         self.repository.root()
     }
 
+    /// Stops everything and waits until no git process is left.
+    pub fn shut_down(&mut self) {
+        self.should_quit = true;
+        self.requested_actions.clear();
+        self.running = None;
+    }
+
     /// The name of the current branch, or `detached`.
     pub fn branch_label(&self) -> &str {
         // Git itself writes a detached HEAD as `(detached)`.
@@ -173,6 +181,9 @@ impl App {
     /// Takes in the result of the running job, if it is ready, and starts the next one.
     /// Returns whether anything may look different now.
     pub fn advance(&mut self) -> bool {
+        if self.should_quit {
+            return false;
+        }
         let was_busy = self.is_busy();
         let mut has_changed = false;
         if let Some(result) = self.running.as_ref().and_then(RunningJob::poll)
@@ -247,7 +258,8 @@ impl App {
                 }
             }
             // Otherwise the end of the action would hide at once that a key had no effect.
-            Findings::Staged | Findings::Unstaged if self.notice == KEY_IGNORED => {}
+            Findings::Staged | Findings::Unstaged
+                if [KEY_IGNORED, HUNK_KEY_IGNORED].contains(&self.notice.as_str()) => {}
             Findings::Staged => self.notify("Staged"),
             Findings::Unstaged => self.notify("Unstaged"),
             Findings::Switched => self.notify("Switched branch"),
@@ -549,7 +561,7 @@ impl App {
             matches!(job, Job::Act(_) | Job::ReadDiff(_) | Job::LookAtRepository { .. }) && !is_routine(job)
         });
         if is_being_replaced || self.outdated.diff || self.outdated.repository {
-            self.notify(KEY_IGNORED);
+            self.notify(HUNK_KEY_IGNORED);
             return None;
         }
         self.diff.content.as_ref()?.hunks.get(self.diff.selected_hunk()?).cloned()

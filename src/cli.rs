@@ -8,18 +8,25 @@ use std::path::PathBuf;
 mod tests;
 
 pub const HELP: &str = "\
-Usage: ledger-git [PATH]
+Usage: ledger-git [--gui] [PATH]
 
 Shows the history, changed files and diffs of the repository that contains PATH
 (default: the current directory), and lets you stage, unstage and commit.
 
 Options:
+      --gui      Open a window instead of the terminal screen
   -h, --help     Show this help
   -V, --version  Show the version";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Interface {
+    Terminal,
+    Window,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invocation {
-    Open(PathBuf),
+    Open { path: PathBuf, interface: Interface },
     ShowHelp,
     ShowVersion,
 }
@@ -43,15 +50,18 @@ impl std::error::Error for ArgumentError {}
 
 pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation, ArgumentError> {
     let mut path = None;
+    let mut interface = Interface::Terminal;
     for argument in arguments {
         let text = argument.to_string_lossy();
         match text.as_ref() {
             "-h" | "--help" => return Ok(Invocation::ShowHelp),
             "-V" | "--version" => return Ok(Invocation::ShowVersion),
+            "--gui" => interface = Interface::Window,
             option if option.starts_with('-') => return Err(ArgumentError::UnknownOption(option.to_owned())),
             _ if path.is_some() => return Err(ArgumentError::TooManyPaths),
             _ => path = Some(PathBuf::from(&argument)),
         }
     }
-    Ok(Invocation::Open(path.unwrap_or_else(|| PathBuf::from("."))))
+    let path = path.unwrap_or_else(|| PathBuf::from("."));
+    Ok(Invocation::Open { path, interface })
 }

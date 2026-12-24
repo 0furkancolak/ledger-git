@@ -76,11 +76,26 @@ impl Hunk {
 pub struct Diff {
     pub lines: Vec<DiffLine>,
     pub hunks: Vec<Hunk>,
+    /// The position of the line with the most characters.
+    pub longest_line: usize,
 }
 
 impl Diff {
     pub(crate) fn note(text: impl Into<String>) -> Self {
-        Self { lines: vec![DiffLine::note(text)], hunks: Vec::new() }
+        Self::new(vec![DiffLine::note(text)], Vec::new())
+    }
+
+    fn new(lines: Vec<DiffLine>, hunks: Vec<Hunk>) -> Self {
+        let longest = lines.iter().enumerate().max_by_key(|(_, line)| line.text.chars().count());
+        let longest_line = longest.map_or(0, |(index, _)| index);
+        Self { lines, hunks, longest_line }
+    }
+
+    /// Which hunk a line belongs to.
+    pub fn hunk_at(&self, line: usize) -> Option<usize> {
+        let following = self.hunks.partition_point(|hunk| hunk.first_line <= line);
+        let index = following.checked_sub(1)?;
+        (line - self.hunks[index].first_line < self.hunks[index].line_count).then_some(index)
     }
 }
 
@@ -228,7 +243,7 @@ fn parse(output: &Output) -> Diff {
         hunks.pop();
         lines.push(DiffLine::note("The rest of this diff is not shown"));
     }
-    Diff { lines, hunks }
+    Diff::new(lines, hunks)
 }
 
 /// Finds the hunks of an ordinary diff. The diff of a conflict has none that could be applied.

@@ -4,8 +4,7 @@ use std::error::Error;
 use std::io::{self, IsTerminal};
 use std::mem::ManuallyDrop;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
@@ -14,11 +13,10 @@ use ratatui::DefaultTerminal;
 use ratatui::crossterm::cursor::Show;
 use ratatui::crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event};
 use ratatui::crossterm::execute;
-use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 
 use crate::app::App;
 use crate::git::Repository;
-use crate::ui;
+use crate::{signals, ui};
 
 /// How soon a finished git command shows up.
 const BUSY_WAIT: Duration = Duration::from_millis(20);
@@ -30,7 +28,8 @@ pub fn run(path: &Path) -> Result<(), Box<dyn Error>> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err("standard input and output must be a terminal".into());
     }
-    let stop_requested = watch_signals()?;
+    // The terminal has to be restored as well before the program ends.
+    let stop_requested = signals::watch()?;
 
     let mut session = Session::start()?;
     let events = read_events();
@@ -42,15 +41,6 @@ pub fn run(path: &Path) -> Result<(), Box<dyn Error>> {
         wait_for_events(&mut app, &events)?;
     }
     Ok(())
-}
-
-/// Turns signals into a normal exit, so the terminal is restored and git is stopped.
-fn watch_signals() -> io::Result<Arc<AtomicBool>> {
-    let stop_requested = Arc::new(AtomicBool::new(false));
-    for signal in [SIGHUP, SIGINT, SIGTERM] {
-        signal_hook::flag::register(signal, Arc::clone(&stop_requested))?;
-    }
-    Ok(stop_requested)
 }
 
 /// Reads events on a separate thread. When the terminal window is closed, the read never

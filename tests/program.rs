@@ -200,3 +200,26 @@ fn reports_problems_without_touching_the_screen() {
     assert!(help.status.success());
     assert!(String::from_utf8_lossy(&help.stdout).starts_with("Usage: ledger-git"));
 }
+
+/// Asks for a window where none can open, and returns what the program says about it.
+#[cfg(any(not(feature = "gui"), target_os = "linux"))]
+fn refused_window() -> String {
+    let test = TestRepository::empty();
+    let mut command = Command::new(PROGRAM);
+    command.arg("--gui").arg(test.path()).env_remove("DISPLAY").env_remove("WAYLAND_DISPLAY");
+    let output = command.output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    String::from_utf8(output.stderr).unwrap()
+}
+
+#[test]
+#[cfg(not(feature = "gui"))]
+fn a_program_without_the_window_says_how_to_get_it() {
+    assert!(refused_window().contains("cargo install --locked --path . --features gui"));
+}
+
+#[test]
+#[cfg(all(feature = "gui", target_os = "linux"))]
+fn a_window_without_a_display_is_an_error() {
+    assert!(refused_window().contains("there is no display"));
+}

@@ -1,9 +1,13 @@
-//! A small terminal git client. All repository access goes through the `git` command.
+//! A small git client for the terminal, with an optional window. All repository access goes
+//! through the `git` command.
 
 pub mod app;
 pub mod cli;
 pub mod git;
+#[cfg(feature = "gui")]
+pub mod gui;
 pub mod process;
+mod signals;
 pub mod terminal;
 mod text;
 pub mod ui;

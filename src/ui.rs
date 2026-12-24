@@ -128,29 +128,25 @@ fn file_line(entry: &FileEntry) -> Line<'static> {
         Comparison::HeadToIndex => "[x] ",
         Comparison::Commit { .. } => "",
     };
-    let (letter, color) = kind_mark(entry.change.kind);
     let mut path = printable_path(&entry.change.path);
     if let Some(original) = &entry.change.original_path {
         path.push_str(&format!(" (from {})", printable_path(original)));
     }
     Line::from(vec![
         Span::from(checkbox),
-        Span::from(letter).fg(color).bold(),
+        Span::from(entry.change.kind.letter()).fg(kind_color(entry.change.kind)).bold(),
         Span::from(format!(" {path}")),
     ])
 }
 
-fn kind_mark(kind: ChangeKind) -> (&'static str, Color) {
+fn kind_color(kind: ChangeKind) -> Color {
     match kind {
-        ChangeKind::Added => ("A", Color::Green),
-        ChangeKind::Modified => ("M", Color::Yellow),
-        ChangeKind::Deleted => ("D", Color::Red),
-        ChangeKind::Renamed => ("R", Color::Blue),
-        ChangeKind::Copied => ("C", Color::Blue),
-        ChangeKind::TypeChanged => ("T", Color::Magenta),
-        ChangeKind::Untracked => ("?", Color::Green),
-        ChangeKind::Conflicted => ("U", Color::LightRed),
-        ChangeKind::SubmoduleContent => ("m", Color::Yellow),
+        ChangeKind::Added | ChangeKind::Untracked => Color::Green,
+        ChangeKind::Modified | ChangeKind::SubmoduleContent => Color::Yellow,
+        ChangeKind::Deleted => Color::Red,
+        ChangeKind::Renamed | ChangeKind::Copied => Color::Blue,
+        ChangeKind::TypeChanged => Color::Magenta,
+        ChangeKind::Conflicted => Color::LightRed,
     }
 }
 

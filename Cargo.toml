@@ -4,9 +4,16 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 publish = false
-description = "Small terminal git client: history, coloured diff, stage, unstage and commit"
+description = "Small git client: history, coloured diff, staging by file or hunk, and commit"
+
+[features]
+# The window. It needs a newer compiler than the terminal program: stable Rust 1.101 or later.
+gui = ["dep:gpui", "dep:gpui-component", "dep:gpui_platform"]
 
 [dependencies]
+gpui = { version = "0.3.0", default-features = false, optional = true }
+gpui-component = { version = "1.1.0", optional = true }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "x11", "wayland", "runtime_shaders"], optional = true }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 rustix = { version = "1.1.7", features = ["process"] }
 signal-hook = { version = "0.4.6", default-features = false }

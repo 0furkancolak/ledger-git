@@ -133,6 +133,21 @@ impl ChangeKind {
         }
     }
 
+    /// The letter that stands for it on the screen, close to the ones git uses.
+    pub fn letter(self) -> &'static str {
+        match self {
+            Self::Added => "A",
+            Self::Modified => "M",
+            Self::Deleted => "D",
+            Self::Renamed => "R",
+            Self::Copied => "C",
+            Self::TypeChanged => "T",
+            Self::Untracked => "?",
+            Self::Conflicted => "U",
+            Self::SubmoduleContent => "m",
+        }
+    }
+
     fn has_original_path(self) -> bool {
         matches!(self, Self::Renamed | Self::Copied)
     }

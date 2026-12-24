@@ -68,6 +68,12 @@ impl DiffView {
         self.content.as_ref().map_or(0, |diff| diff.lines.len())
     }
 
+    /// The line at the top when `height` lines are visible.
+    pub fn first_visible_line(&mut self, height: usize) -> usize {
+        let line_count = self.line_count();
+        self.scroll.visible_rows(height, line_count).start
+    }
+
     /// The position of the selected hunk among `Diff::hunks`, if there is any.
     pub fn selected_hunk(&self) -> Option<usize> {
         let hunk_count = self.content.as_ref().map_or(0, |diff| diff.hunks.len());
@@ -96,8 +102,8 @@ impl DiffView {
     }
 
     pub(super) fn scroll_right(&mut self, columns: usize) {
-        let widths = self.content.iter().flat_map(|diff| &diff.lines).map(|line| line.text.chars().count());
-        let last_column = widths.max().unwrap_or(0).saturating_sub(1);
+        let longest = self.content.as_ref().and_then(|diff| diff.lines.get(diff.longest_line));
+        let last_column = longest.map_or(0, |line| line.text.chars().count()).saturating_sub(1);
         self.first_column = (self.first_column + columns).min(last_column);
     }
 }

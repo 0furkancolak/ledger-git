@@ -1,7 +1,9 @@
+use std::error::Error;
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::ExitCode;
 
-use ledger_git::cli::{self, Invocation};
+use ledger_git::cli::{self, Interface, Invocation};
 use ledger_git::terminal;
 
 fn main() -> ExitCode {
@@ -14,7 +16,8 @@ fn main() -> ExitCode {
             println!("ledger-git {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Ok(Invocation::Open(path)) => terminal::run(&path),
+        Ok(Invocation::Open { path, interface: Interface::Terminal }) => terminal::run(&path),
+        Ok(Invocation::Open { path, interface: Interface::Window }) => open_window(&path),
         Err(error) => Err(error.into()),
     };
 
@@ -26,4 +29,16 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+#[cfg(feature = "gui")]
+fn open_window(path: &Path) -> Result<(), Box<dyn Error>> {
+    ledger_git::gui::run(path)
+}
+
+#[cfg(not(feature = "gui"))]
+fn open_window(_path: &Path) -> Result<(), Box<dyn Error>> {
+    Err("this program was built without the window; \
+         install it with: cargo install --locked --path . --features gui"
+        .into())
 }
