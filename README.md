@@ -92,6 +92,7 @@ cargo test --locked
 - Stage edilmiş değişiklik yokken commit penceresi açılmaz. Değişiklik içermeyen bir merge'i komut satırından tamamlamanız gerekir.
 - Birleştirme commit'leri yalnızca ilk ebeveynle karşılaştırılır.
 - Dışarıda yapılan değişiklikler kendiliğinden görünmez, `r` ile yenileyebilirsiniz.
+- Bir yenilemede 200'den fazla yeni commit gelirse seçili commit bulunamayabilir, imleç o zaman en üste döner.
 - Bir farkın ilk 4 MiB'ı, bir satırın ilk 2000 karakteri gösterilir. Commit mesajı 64 KiB'ı aşamaz.
 - Hook'lar ve imzalama programı terminalden soru soramaz. Parolası bellekte tutulan ya da kendi penceresini açan bir imzalama aracı gerekir. İmzalı commit denenmedi.
 - Program `SIGKILL` ile öldürülürse o sırada süren git işlemi arkada kalabilir.
