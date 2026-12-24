@@ -550,3 +550,66 @@ fn keys_pressed_while_staging_are_not_lost() {
     assert_eq!(staged_names(&test), ["a", "b", "c"]);
     assert_eq!(screen.app.files.selected().unwrap().change.path.to_str(), Some("d"));
 }
+
+#[test]
+fn reloading_does_not_load_more_and_more_commits() {
+    let test = TestRepository::empty();
+    test.import_commits(1000);
+    let mut screen = Screen::open(&test);
+    for _ in 0..3 {
+        screen.press(KeyCode::Char('r'));
+        screen.settle();
+        assert_eq!(screen.app.history.commits.len(), 200);
+    }
+    // New commits alone do not make the list grow either.
+    for _ in 0..2 {
+        test.git(["commit", "--quiet", "--allow-empty", "--message=Newer"]);
+        screen.press(KeyCode::Char('r'));
+        screen.settle();
+        assert_eq!(screen.app.history.commits.len(), 200);
+    }
+    screen.assert_shows("200+ commits");
+}
+
+#[test]
+fn a_selected_commit_pushed_off_the_loaded_page_stays_selected() {
+    let test = TestRepository::empty();
+    test.import_commits(1000);
+    let mut screen = Screen::open(&test);
+    (0..149).for_each(|_| screen.press(KeyCode::Down));
+    screen.settle();
+    let selected = screen.app.history.selected_commit().unwrap().id.clone();
+    for number in 0..60 {
+        test.git(["commit", "--quiet", "--allow-empty", &format!("--message=Newer {number}")]);
+    }
+    screen.press(KeyCode::Char('r'));
+    screen.settle();
+    assert_eq!(screen.app.history.selected_commit().unwrap().id, selected);
+    // Loading continues from there without gaps or repetitions.
+    screen.press(KeyCode::End);
+    screen.settle();
+    let mut ids: Vec<_> = screen.app.history.commits.iter().map(|commit| &commit.id).collect();
+    let loaded = ids.len();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(
+        (ids.len(), screen.app.history.commits[loaded - 1].subject.as_str()),
+        (loaded, &*format!("Commit {}", 1060 - loaded + 1))
+    );
+}
+
+#[test]
+fn an_ignored_second_press_stays_visible() {
+    let test = repository_with_edited_files(&["a", "b"]);
+    let mut screen = Screen::open(&test);
+    screen.press(KeyCode::Tab);
+    screen.press(KeyCode::Char(' '));
+    screen.press(KeyCode::Char(' '));
+    screen.settle();
+    assert_eq!(staged_names(&test), ["a"]);
+    screen.assert_shows("Key ignored");
+    screen.press(KeyCode::Char(' '));
+    screen.settle();
+    screen.assert_shows("Unstaged");
+    screen.assert_hides("Key ignored");
+}

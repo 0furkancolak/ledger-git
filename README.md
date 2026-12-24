@@ -33,7 +33,10 @@ cargo install --path .           # ledger-git komutu olarak kurar
 
 Geçmişin ilk satırı commit edilmemiş değişikliklerdir. `[x]` stage edilmiş, `[ ]` edilmemiş dosyayı gösterir. İki tarafta da değişikliği olan dosya art arda iki satırda listelenir.
 
-Dosyalar yola göre sıralıdır. Stage veya unstage edilen dosya yerinde kalır, yalnızca işareti değişir ve imleç üzerinde durur. Dosyaları sırayla stage etmek için `Boşluk`, `↓`, `Boşluk` kullanabilirsiniz. Aynı dosyada ikinci `Boşluk` işlemi geri alır.
+Dosyalar yola göre sıralıdır. Stage veya unstage edilen dosya yerinde kalır, yalnızca işareti değişir ve imleç üzerinde durur. Dosyaları sırayla stage etmek için `Boşluk`, `↓`, `Boşluk` kullanabilirsiniz. Aynı dosyada ikinci `Boşluk` işlemi geri alır, iki istisnayla:
+
+- Stage edilmiş bir yeniden adlandırmayı (`R`) unstage ederseniz git bunu iki ayrı dosya olarak gösterir: yeni ad (`?`) ve silinen eski ad (`D`). İkinci `Boşluk` yalnızca yeni adı stage eder. Eski adı da stage etmeden commit atarsanız commit'te iki dosya da kalır.
+- Dosyanın önceki işlemi henüz bitmediyse ikinci basış yok sayılır ve alt satırda "Key ignored" yazar. İşlem bitince yeniden basabilirsiniz.
 
 | Tuş | İş |
 | --- | --- |

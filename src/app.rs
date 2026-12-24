@@ -26,6 +26,7 @@ use message::MessageEditor;
 const PAGE_MARGIN: usize = 50;
 /// The first history row stands for the uncommitted changes.
 const WORKING_TREE_ROW: usize = 0;
+const KEY_IGNORED: &str = "Key ignored, the previous action was still running";
 const WAIT_FOR_ACTION: &str = "An action is running; press Esc to cancel it";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,16 +110,27 @@ impl History {
     /// Adds a page, or replaces everything while keeping the selected commit selected.
     fn add_page(&mut self, page: Vec<Commit>, requested_count: usize) {
         let is_last = page.len() < requested_count;
-        if self.paging == Paging::Outdated {
-            let selected = self.selected_commit().map(|commit| commit.id.clone());
-            self.commits = page;
-            let commit_index = selected.and_then(|id| self.commits.iter().position(|commit| commit.id == id));
-            let row = commit_index.map_or(WORKING_TREE_ROW, |index| index + 1);
-            self.cursor.follow(row, self.row_count());
-        } else {
-            self.commits.extend(page);
-        }
-        self.paging = if is_last { Paging::AllLoaded } else { Paging::MoreToLoad };
+        self.paging = match self.paging {
+            Paging::Outdated => self.replace_commits(page, is_last),
+            _ => {
+                self.commits.extend(page);
+                if is_last { Paging::AllLoaded } else { Paging::MoreToLoad }
+            }
+        };
+    }
+
+    /// Drops what was read only to find the selected commit, or each reload would load more.
+    fn replace_commits(&mut self, mut commits: Vec<Commit>, is_last: bool) -> Paging {
+        let selected = self.selected_commit().map(|commit| &commit.id);
+        let commit_index = selected.and_then(|id| commits.iter().position(|commit| commit.id == *id));
+        let row = commit_index.map_or(WORKING_TREE_ROW, |index| index + 1);
+
+        let wanted_count = self.commits.len().max(PAGE_SIZE).max(row);
+        let is_complete = is_last && commits.len() <= wanted_count;
+        commits.truncate(wanted_count);
+        self.commits = commits;
+        self.cursor.follow(row, self.row_count());
+        if is_complete { Paging::AllLoaded } else { Paging::MoreToLoad }
     }
 }
 
@@ -283,6 +295,8 @@ impl App {
                     self.diff.lines = Some(lines);
                 }
             }
+            // Otherwise the end of the action would hide at once that a key had no effect.
+            Findings::IndexChanged if self.notice == KEY_IGNORED => {}
             Findings::IndexChanged => {
                 let is_staging = matches!(job, Job::Act(Action::Stage(_)));
                 self.notice = if is_staging { "Staged" } else { "Unstaged" }.to_owned();
@@ -391,7 +405,7 @@ impl App {
 
     fn request(&mut self, action: Action, notice: &str) {
         if self.unfinished_actions().any(|unfinished| !action.can_follow(unfinished)) {
-            self.notice = WAIT_FOR_ACTION.to_owned();
+            self.notice = KEY_IGNORED.to_owned();
             return;
         }
         self.requested_actions.push_back(action);
