@@ -102,6 +102,15 @@ impl Pages {
         self.stash.selected()
     }
 
+    /// Whether there is a commit or stash to open below its row.
+    pub fn can_unfold(&self, app: &App) -> bool {
+        match self.current {
+            Page::Stashes => self.selected_stash(app).is_some(),
+            Page::History => app.history.selected_commit().is_some(),
+            Page::Changes | Page::Compare | Page::Blame | Page::Statistics => false,
+        }
+    }
+
     pub fn select_stash(&mut self, position: usize, app: &mut App) {
         self.stash.select(position, app.snapshot.stashes.len());
         self.settle(app);

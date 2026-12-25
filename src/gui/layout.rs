@@ -118,7 +118,7 @@ impl MainView {
         let counts = distance.filter(|distance| distance.ahead + distance.behind > 0);
         let explanation = match distance {
             Some(distance) => format!(
-                "On {name}. {} commits ahead of its remote branch, {} behind.\nSwitch to another branch (B)",
+                "On {name}. Commits ahead of its remote branch: {}, behind: {}.\nSwitch to another branch (B)",
                 distance.ahead, distance.behind
             ),
             None => format!("On {name}, which follows no remote branch.\nSwitch to another branch (B)"),

@@ -88,6 +88,9 @@ fn a_stash_is_made_shown_and_applied() {
     assert_eq!(test.git(["status", "--short"]), "");
     let stash = window.pages.selected_stash(&window.screen.app).unwrap().clone();
     assert!(stash.description.ends_with("Yarım iş"));
+    // Even when no commit was selected before, as after writing a draft.
+    assert!(window.screen.app.history.selected_commit().is_none());
+    assert!(window.pages.can_unfold(&window.screen.app));
     assert_eq!(window.paths(), [Path::new("a"), Path::new("yeni")]);
 
     window.screen.app.apply_stash(&stash.id);

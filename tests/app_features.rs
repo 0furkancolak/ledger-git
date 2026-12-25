@@ -223,6 +223,8 @@ fn the_help_lists_every_key() {
     screen.press(KeyCode::Char('?'));
     screen.draw();
     screen.assert_shows("Switch to another local branch");
+    // The longest line fits, so no word is broken.
+    screen.assert_shows("file:a.rs code:x");
     screen.press(KeyCode::Esc);
     screen.draw();
     screen.assert_hides("Switch to another local branch");

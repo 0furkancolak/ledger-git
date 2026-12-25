@@ -29,8 +29,8 @@ Space, s, u        Diff panel: toggle, stage or unstage the marked hunk
 n, p               Diff panel: next or previous hunk
 c                  Write a commit message, Ctrl+S commits
 
-/                  Search by message, author or commit id. Filters can be added:
-                   author:ada since:2026-01-31 until:30d file:src/a.rs code:text
+/                  Search messages, authors and commit ids. More filters:
+                   author:ada since:2026-01-31 until:30d file:a.rs code:x
 a                  Show the current branch or all branches
 m                  Show the whole message of the selected commit
 b                  Switch to another local branch

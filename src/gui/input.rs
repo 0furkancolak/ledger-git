@@ -137,7 +137,7 @@ impl MainView {
     /// Opens or closes the selected commit, stash or file.
     fn toggle_unfolded(&mut self) {
         match self.app.focus {
-            Panel::History if self.app.history.selected_commit().is_some() => {
+            Panel::History if self.pages.can_unfold(&self.app) => {
                 self.unfolded.commit = !self.unfolded.commit;
                 if self.unfolded.commit {
                     self.bring_up_opened();
