@@ -16,7 +16,7 @@ Geçmiş, fark ve commit ekranı sunar (küçük Fork).
 - Stage and unstage single hunks with `git apply --cached`, checked first and without touching the work tree, on both screens. Test files without a final newline, CRLF and non-ASCII names.
 - Search commits by message, author or id; show whole commit messages; notice changes made by other programs.
 - Switch to an existing branch with `git switch` only, never forced, and show why git refuses.
-- Heavy work never blocks the window. Closing it, or Cmd+Q, ends the program. Light and dark theme, keyboard use, and a small window all work. State logic is tested without a window.
+- Heavy work never blocks the window. Closing it, or Cmd+Q, ends the program. Light and dark theme, keyboard use, and a small window all work. It looks like a modern desktop application: real buttons, icons, badges, tooltips, and designed empty, loading and error states. State logic is tested without a window.
 - Still no push, reset, rebase, discarding of changes, or forced switching.
 
 ## Done
