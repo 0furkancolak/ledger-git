@@ -1,5 +1,223 @@
-# git-client
+<img src="assets/logo/logo.svg" alt="ledger-git logosu: sayfalarında dallanan bir çizgi olan açık defter" width="128">
 
-Geçmiş, fark ve commit ekranı sunar (küçük Fork).
+# ledger-git
 
-Henüz yazılmadı. Görev tanımı: [TASK.md](TASK.md)
+[English](README.en.md)
+
+Terminalde ya da kendi penceresinde çalışan küçük bir git istemcisi. Commit geçmişini, değişen dosyaları ve renkli farkı gösterir. Dosyaları bütünüyle, parça parça veya satır satır stage edebilir, commit atabilir, geçmişi süzebilir, bir satırı kimin yazdığını görebilir, stash ve dal oluşturabilirsiniz.
+
+![Pencere, açık tema: günlere ayrılmış, dal şeritli zaman çizgisi ve satırında açılmış bir commit](docs/ekran.png)
+
+![Pencere, koyu tema: commit taslağı, altında iki sütunlu fark](docs/ekran-koyu.png)
+
+Programda push, reset, rebase, amend, değişiklik silme ve zorla dal geçişi yoktur. Çalışma dizinindeki dosyalarınızı yalnızca dal geçişi, yeni dal açma, stash oluşturma ve stash uygulama değiştirir. Git, kaydedilmemiş bir değişikliğin üzerine yazacak işlemi reddeder. Stash'ler programdan silinemez. Kendi kurduğunuz hook'lar da dosyalarınızı değiştirebilir.
+
+## Kurulum
+
+`git` 2.31 veya üstü gerekir. Program git 2.43 ile denendi.
+
+Hazır paketler [Releases](https://github.com/0furkancolak/ledger-git/releases) sayfasında durur ve pencereyi de içerir. İndirdiğiniz dosyayı aynı sayfadaki `SHA256SUMS` ile karşılaştırabilirsiniz.
+
+- **macOS (Apple Silicon):** `.zip` dosyasını açıp `ledger-git.app`'i Applications klasörüne taşıyabilirsiniz. Paket Apple tarafından onaylanmamışsa macOS ilk açılışı engeller. System Settings → Privacy & Security altındaki "Open Anyway" ile izin verebilirsiniz. macOS'ta git yoksa `xcode-select --install` ile kurabilirsiniz.
+- **Linux (x86_64):** `.tar.gz` dosyasını açıp içindeki `ledger-git` programını çalıştırabilirsiniz. Uygulama menüsünde görünmesi için programı `~/.local/bin`, paketteki `share` klasörünün içeriğini `~/.local/share` altına kopyalayabilirsiniz.
+
+`ledger-git.app` ve Linux'taki menü girdisi, hangi repoyu açacağını sorar. Klasörün yolunu yazabilir veya "Choose a folder…" ile seçebilirsiniz.
+
+## Çalıştırma
+
+```sh
+ledger-git                  # bulunduğunuz dizindeki repo, terminalde
+ledger-git ~/projem         # başka bir repo
+ledger-git --gui ~/projem   # pencerede
+ledger-git --gui            # bulunduğunuz dizindeki repo, orada repo yoksa sorar
+ledger-git --help
+ledger-git --version
+```
+
+Hatada açıklama standart hata çıkışına yazılır ve çıkış kodu 1 olur.
+
+### Kaynaktan derleme
+
+Terminal ekranı Rust 1.88 veya üstüyle derlenir:
+
+```sh
+cargo run --release              # bulunduğunuz dizindeki repo
+cargo run --release -- ~/projem  # başka bir repo
+cargo install --locked --path .  # ledger-git komutu olarak kurar
+```
+
+Pencere, varsayılanda kapalı olan `gui` özelliğiyle gelir ve Rust 1.101 veya üstünü ister:
+
+```sh
+cargo run --release --features gui -- --gui ~/projem
+cargo install --locked --path . --features gui   # sonra: ledger-git --gui ~/projem
+```
+
+Linux'ta pencere için ek paketler gerekir. Ubuntu'da `sudo apt-get install libfontconfig-dev libvulkan1 mesa-vulkan-drivers libxkbcommon-x11-dev libwayland-dev` ile kurabilirsiniz. Program `gui` olmadan derlendiyse `--gui` nasıl kurulacağını yazıp çıkar.
+
+Terminal ekranı:
+
+```text
+┌ demo (main) ───────────────────────────────────┐┌ main.rs ──────────────────────────────┐
+│Uncommitted changes (3)                         ││diff --git a/main.rs b/main.rs         │
+│b6b0d98 (HEAD -> main) Notları ekle  Ada, 2026-1││index 85118ef..92c1c4c 100644          │
+│d72316e İlk sürüm  Ada, 2026-12-24 21:46        ││--- a/main.rs                          │
+│                                                ││+++ b/main.rs                          │
+│                                                ││@@ -1,3 +1,3 @@                        │
+└───────────────────────────────────── 2 commits ┘│ fn main() {                           │
+┌ Files (3) ─────────────────────────────────────┐│-    println!("merhaba");              │
+│[x] M günlük notlar.md                          ││+    println!("merhaba dünya");        │
+│[ ] M main.rs                                   ││ }                                     │
+│[ ] ? satır\nsonu.txt                           ││                                       │
+└────────────────────────────────────────────────┘└───────────────────────────────────────┘
+```
+
+Geçmişin ilk satırı commit edilmemiş değişikliklerdir. `[x]` stage edilmiş, `[ ]` edilmemiş dosyayı gösterir. İki tarafta da değişikliği olan dosya art arda iki satırda listelenir.
+
+Dosyalar yola göre sıralıdır. Stage veya unstage edilen dosya yerinde kalır, yalnızca işareti değişir ve imleç üzerinde durur. Dosyaları sırayla stage etmek için `Boşluk`, `↓`, `Boşluk` kullanabilirsiniz. Aynı dosyada ikinci `Boşluk` işlemi geri alır, iki istisnayla:
+
+- Stage edilmiş bir yeniden adlandırmayı (`R`) unstage ederseniz git bunu iki ayrı dosya olarak gösterir: yeni ad (`?`) ve silinen eski ad (`D`). İkinci `Boşluk` yalnızca yeni adı stage eder. Eski adı da stage etmeden commit atarsanız commit'te iki dosya da kalır.
+- Dosyanın önceki işlemi henüz bitmediyse ikinci basış yok sayılır ve alt satırda "Key ignored" yazar. İşlem bitince yeniden basabilirsiniz.
+
+| Tuş | İş |
+| --- | --- |
+| `Tab`, `Shift+Tab` | Panel değiştirir |
+| `↑` `↓` veya `k` `j`, `PgUp` `PgDn`, `Home` `End` veya `g` `G` | Seçili panelde gezer |
+| `←` `→` veya `h` `l` | Farkı yana kaydırır |
+| `Boşluk` | Files panelinde dosyayı, fark panelinde işaretli parçayı stage veya unstage eder |
+| `s`, `u` | Yalnızca stage eder, yalnızca unstage eder |
+| `n`, `p` | Sonraki, önceki parçaya geçer (fark paneli) |
+| `c` | Commit mesajını açar. `Ctrl+S` commit atar, `Esc` metni saklayıp kapatır |
+| `/` | Commit'lerde arar, süzgeçler aşağıdadır. `Enter` başlatır, geçmişte `Esc` aramadan çıkar |
+| `f` | Uzak repolardan `git fetch` yapar |
+| `m` | Seçili commit'in mesajının tamamını gösterir |
+| `b` | Yerel dalları listeler, `Enter` seçilene geçer |
+| `a` | Yalnızca bulunulan dalın veya bütün dalların geçmişini gösterir |
+| `r` | Repoyu yeniden okur. Seçili commit, dosya ve kaydırma konumu korunur |
+| `?` | Tuşları listeler |
+| `Esc` | Çalışan git komutunu iptal eder (dal geçişi dışında), açık pencereyi kapatır |
+| `q` | Çıkar. Bir işlem sürüyorsa önce `Esc` ister |
+| `Ctrl+C` | Hemen çıkar ve süren işlemi iptal eder |
+
+Bulunulan dalın uzak karşılığından kaç commit ileride ve geride olduğu dal adının yanında `↑2 ↓1` biçiminde yazar.
+
+### Arama ve süzgeçler
+
+Düz metin mesajda, yazarda ve commit kimliğinde aranır. Süzgeçleri metinle ve birbirleriyle birleştirebilirsiniz:
+
+| Süzgeç | Anlamı |
+| --- | --- |
+| `author:ada` | Yazarı |
+| `since:2026-01-31`, `since:30d` | Bu günden veya 30 gün öncesinden beri (`w` hafta) |
+| `until:2026-01-31`, `until:8w` | Bu güne veya 8 hafta öncesine kadar |
+| `file:src/main.rs` | Bir dosyanın geçmişi, yeniden adlandırmalar dahil |
+| `code:"fn main"` | Bu metni ekleyen veya çıkaran commit'ler (`git log -S`) |
+
+Boşluk içeren değerleri tırnak içine alabilirsiniz.
+
+### Pencere
+
+Pencere bir defter gibi açılır. Zaman çizgisinde commit'ler günlere ayrılır, dallar renkli şeritler, yazarlar baş harfli yuvarlaklardır. Bir commit'e tıklayınca bulunduğu satırda açılır: mesajı, dosyaları ve farkı aynı akışta görünür.
+
+`Ctrl+K` (macOS'ta `⌘K`) komut paletini açar. Bütün işlere, dallara ve etiketlere adının birkaç harfini yazarak ulaşabilirsiniz. Yukarıdaki tuşlar pencerede de geçerlidir, farkları:
+
+| Tuş | İş |
+| --- | --- |
+| `1` `2` `3` `4` | Taslak, zaman çizgisi, stash'ler, istatistikler |
+| `Enter` | Seçili commit'i veya dosyayı açar, kapatır |
+| `Esc` | Bir adım geri gider veya çalışan işi iptal eder |
+| `c` | Taslağa geçer. `Ctrl+S` veya `Ctrl+Enter` commit atar |
+| `b` | Paleti dal geçişi için açar |
+| `v` | Farkı bir veya iki sütunda gösterir |
+| `t` | Açık ve koyu tema arasında geçer |
+| `Shift` ile tıklama | Seçili commit ile tıklananı karşılaştırır |
+| `Ctrl+C` | İşaretli fark satırlarını kopyalar |
+| `Ctrl+F` | Aramayı açar |
+| `Ctrl+Q`, `Ctrl+W` | Çıkar ve süren git işlemini durdurur |
+
+- **Taslak:** Üstte commit mesajı, altında "Not staged" ve "Staged" diye gruplanmış dosyalar durur. Parçaları "Stage hunk" ile, tek satırı başındaki `+` veya `-` işaretine tıklayarak, birkaç satırı fareyle işaretleyip `s` veya `u` ile stage ya da unstage edebilirsiniz.
+- **Commit düğmeleri:** "Branch" o commit'ten yeni dal açar ve ona geçer, "Tag" etiketler, "Compare" karşılaştırmanın ilk ucunu seçer, "Copy id" kimliği kopyalar.
+- **Dosya düğmeleri:** "History" dosyanın geçmişini, "Blame" her satırı yazan commit'i gösterir. Blame'de bir satıra tıklamak o commit'i açar.
+- **Stash'ler:** İçerikleri diğer farklar gibi görünür. Uygulamak stash'i silmez, stage durumunu geri getirmez.
+- **İstatistikler:** Commit, yazar ve dosya sayıları, son 53 haftanın günlük commit takvimi ve en etkin yazarlar.
+- Tema başlangıçta sisteme uyar. Dar pencerede fark tek sütuna iner.
+
+## Nasıl çalışır
+
+- Bütün işler `git` komutuyla yapılır, bu yüzden hook'larınız ve git ayarlarınız geçerlidir. Çıktı `--porcelain=v2 -z` gibi makine için tasarlanmış biçimlerde okunur.
+- Dosya yolları kabuktan geçmez, `--` işaretinden sonra verilir ve desen sayılmaz. Stage ve unstage yalnızca seçilen girdiyi değiştirir. Boşluk, satır sonu, Türkçe harf veya `*` içeren adlar bu nedenle sorunsuzdur.
+- Parça, `git apply --cached` ile yalnızca index'e uygulanır, önce `--check` ile denetlenir. Dosya, farkın gösterilmesinden sonra değiştiyse hiçbir şey yapılmaz ve bu yazılır. Yeni, silinen ve sembolik bağ olan dosyalarda tek parça dosyanın bütünüdür.
+- Dala `git switch --no-guess` ile, zorlamadan geçilir. Git reddederse açıklaması gösterilir. Yarıda kalıp dosyaları karıştırmasın diye geçiş `Esc` ile iptal edilmez.
+- Yeni dal `git switch -c`, stash `git stash push --include-untracked` ve `git stash apply` ile oluşturulur ve uygulanır. Hiçbiri zorlanmaz.
+- Tek satır için, seçilen satırlardan yeni bir parça hazırlanır ve o da `git apply --cached` ile, denetlenerek uygulanır.
+- `git fetch` hiçbir zaman parola sormaz ve en çok beş dakika sürer. Kayıtlı kimlik bilgisi yetmezse git'in hatası gösterilir.
+- Sözdizimi renkleri programın içindeki küçük bir çözümleyiciden gelir, ek bağımlılık yoktur. Dil dosya adından anlaşılır.
+- Aranan metin büyük küçük harf ayırmaz, `code:` ayırır. En az dört haneli onaltılık bir metin commit kimliğinin başı olarak da denenir.
+- Dışarıdaki değişiklikleri görmek için repoya en sık iki saniyede bir yeniden bakılır. Bakmak uzun sürüyorsa ara, süresinin on katına çıkar. Değişiklik yoksa ekrana dokunulmaz.
+- Commit mesajı standart girdiden gider. Hook commit'i reddederse çıktısı gösterilir ve mesajınız kaybolmaz.
+- Bir birleştirme sürerken commit penceresi git'in hazırladığı mesajla (yorum satırları olmadan) açılır.
+- Geçmiş 200'lük sayfalarla, listede ilerledikçe yüklenir.
+- Git `PATH` içinde aranır. Finder'dan açılan bir uygulamaya kısa bir `PATH` verildiği için sonuna `/opt/homebrew/bin`, `/usr/local/bin` ve `/opt/local/bin` eklenir. Göreli dizinler çıkarılır, böylece bir reponun içindeki program git yerine çalıştırılamaz.
+- Git arka planda çalışır, aynı anda tek iş yürür. Bir stage sürerken başka dosyalarda bastığınız stage tuşları sıraya alınır. Okumalar 30 saniyeyle, fetch 5 dakikayla, diğer değişiklikler 10 dakikayla sınırlıdır. Pencerenin iş parçacığı git'i beklemez.
+- İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. Commit oluştuktan sonraki bir hook durdurulursa commit'in atıldığı yazılır. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner. Terminal penceresi kapanırsa program kendiliğinden sonlanır.
+- Gezinmek repoya yazmaz: `textconv` ve `fsmonitor` programları bu sırada çalıştırılmaz. Temizleme filtreleri (`filter.*.clean`, örneğin Git LFS) git'in karşılaştırması için gerekli olduğundan çalışabilir.
+- Git ve hook'lar terminalden ayrı bir oturumda çalışır, ekranın üzerine yazamaz.
+- Dosya içeriğindeki ve adlardaki kontrol karakterleri kaçışlı yazılır, terminale komut olarak ulaşmaz.
+
+| Dosya | Konu |
+| --- | --- |
+| `src/process.rs` | Süreç çalıştırma, zaman ve boyut sınırı, iptal |
+| `src/git.rs`, `src/git/` | Git komutları ve çıktılarının okunması |
+| `src/app.rs`, `src/app/` | Terminalin ve pencerenin ortak durumu, tuşlar, dal grafiği, arka plan işleri |
+| `src/opening.rs` | Yol verilmeden açılış: uygulama olarak mı başladı, hangi repo açılacak |
+| `src/syntax.rs`, `src/syntax/` | Fark ve blame için sözdizimi renkleri |
+| `src/ui.rs`, `src/ui/` | Terminal ekranının çizimi |
+| `src/gui.rs`, `src/gui/` | Pencere (GPUI, yalnızca `gui` özelliğiyle) |
+| `src/terminal.rs` | Terminalin açılıp kapanması, olay döngüsü |
+
+Programın logosu bu proje için çizildi. Penceredeki simgeler [Lucide](https://lucide.dev) projesindendir ve programa gömülüdür. Lisansı `assets/icons/LICENSE` dosyasındadır.
+
+Denetimler:
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo clippy --locked --all-targets --features gui -- -D warnings
+cargo test --locked --features gui
+```
+
+## Sınırlar
+
+- **macOS'ta denenmedi.** Linux'ta geliştirildi. Kod macOS (Apple Silicon) hedefi için `gui` ile ve `gui` olmadan yalnızca derleme denetiminden geçirildi. Pencere orada hiç açılmadı, `⌘` kısayolları ve menü denenmedi. Mac'te ilk derlemenin Metal gölgelendiricileri için Xcode komut satırı araçlarını isteyebileceğini hesaba katabilirsiniz.
+- `ledger-git.app` yalnızca Linux'ta, aynı klasör yapısı, kısa `PATH` ve `/` dizini ile denendi. Finder, macOS'un klasör seçme penceresi, imza ve Apple onayı denenmedi.
+- Linux'ta "Choose a folder…" masaüstünün dosya seçme hizmetini (xdg-desktop-portal) ister. Hizmet yoksa bunu yazar, yolu elle girebilirsiniz. Hizmetin olduğu bir masaüstünde denenmedi.
+- Pencere Linux'ta sanal bir X11 ekranında (Xvfb) ve yazılımla çizimle denendi. Wayland, gerçek ekran kartı ve sistem temasının kendiliğinden izlenmesi denenmedi.
+- Satır satır stage, stash, karşılaştırma, blame, istatistik, dal ve etiket oluşturma yalnızca penceredendir. Terminal ekranında süzgeçler, fetch ve ileri geri sayısı vardır.
+- Yeni, silinen ve sembolik bağ olan dosyalar satır satır stage edilemez. Çakışan dosyalar ve türü değişen dosyalar parçalanamaz. Parça stage edildiğinde dosyanın çalıştırma izni değişikliği stage edilmez.
+- Dal ve etiket silme, uzak dalı izleyen yerel dal açma yoktur. Bir uzak dalın commit'inden yeni dal açabilirsiniz.
+- Dal geçişi sürerken program kapatılırsa git durdurulur ve dosyaların bir kısmı değişmiş kalabilir.
+- Stash silme (`drop`, `pop`), tek dosyalık stash, amend, pull ve çakışma çözme yoktur. Çakışan dosya işaretleriyle gösterilir, düzenlemek için bir metin düzenleyici gerekir.
+- Fetch yerel bir bare repo ve parola isteyen yerel bir sunucuyla denendi. İnternetteki bir sunucu ve SSH denenmedi.
+- Pencere açıkken başka bir repoya geçilemez, programı yeniden başlatmanız gerekir. Son açılan repoların listesi yoktur. Bunun için kişisel dizin yollarını diskte saklamak gerekirdi, repo yolunu komut satırından verebilirsiniz.
+- Fark metni harf harf değil, satır satır işaretlenir. Sözdizimi renkleri yaklaşıktır ve bilinen dillerle sınırlıdır.
+- Arama mesaj ve yazar için ayrı ayrı en yeni 1000 eşleşmeyi gösterir. Arama sonuçlarında dal grafiği çizilmez.
+- Dal grafiği yalnızca pencerede çizilir ve en çok 9 şerit gösterir. Tarihi ebeveyninden eski olan bir commit'in ebeveyn çizgisi çizilmeyebilir.
+- Pencerenin ve terminal ekranının metinleri İngilizcedir.
+- Hata ve mesaj metninin en son 500 satırı gösterilir. Pencere en az 560x380 boyutundadır.
+- Bir dosyanın yerini aynı adlı bir dizin aldıysa index ikisini birden tutamaz. Önce silinen dosyayı, sonra dizindekileri stage etmeniz (geri alırken tersini yapmanız) gerekir. Yanlış sırada git'in hatası gösterilir ve hiçbir şey değişmez.
+- Sparse checkout kullanan bir repoda koninin dışındaki dosyalar da stage edilebilir. `git add` bunu reddeder.
+- Alt modülün içindeki değişiklikler (`m`) buradan stage edilemez, önce alt modülde commit atmanız gerekir.
+- Çakışan dosyayı stage etmek, git'te olduğu gibi onu çözülmüş sayar. İçinde çakışma işareti kalıp kalmadığı denetlenmez.
+- Stage edilmiş değişiklik yokken commit penceresi açılmaz. Değişiklik içermeyen bir merge'i komut satırından tamamlamanız gerekir.
+- Birleştirme commit'leri yalnızca ilk ebeveynle karşılaştırılır.
+- Dışarıda yapılan değişiklikler birkaç saniye gecikmeyle görünür. Dosyanın boyutu ve değişme zamanı aynı kalırsa içerik değişikliği fark edilmez, `r` ile yenileyebilirsiniz.
+- Bir yenilemede 200'den fazla yeni commit gelirse seçili commit bulunamayabilir, imleç o zaman en üste döner.
+- Bir farkın ilk 4 MiB'ı, bir satırın ilk 2000 karakteri gösterilir. Commit mesajı 64 KiB'ı aşamaz.
+- Hook'lar ve imzalama programı terminalden soru soramaz. Parolası bellekte tutulan ya da kendi penceresini açan bir imzalama aracı gerekir. İmzalı commit denenmedi.
+- Program `SIGKILL` ile öldürülürse o sırada süren git işlemi arkada kalabilir.
+- `GIT_DIR` ve `GIT_WORK_TREE` gibi değişkenler dikkate alınmaz, repo yalnızca verilen yoldan bulunur. Bare repo açılmaz.
+
+## Lisans
+
+[MIT](LICENSE). Programın içindeki açık kaynak kütüphanelerin ve simgelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Değişiklikler [CHANGELOG.md](CHANGELOG.md), güvenlik bildirimi [SECURITY.md](SECURITY.md) dosyasındadır.

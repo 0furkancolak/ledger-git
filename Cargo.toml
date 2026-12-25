@@ -1,0 +1,28 @@
+[package]
+name = "ledger-git"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/0furkancolak/ledger-git"
+readme = "README.md"
+keywords = ["git", "tui", "gui", "diff", "client"]
+categories = ["command-line-utilities", "development-tools"]
+publish = false
+description = "Small git client: time line, coloured diff, staging down to single lines, search, stash and commit"
+
+[features]
+# The window. It needs a newer compiler than the terminal program: stable Rust 1.101 or later.
+gui = ["dep:gpui", "dep:gpui-component", "dep:gpui_platform"]
+
+[dependencies]
+gpui = { version = "0.3.0", default-features = false, optional = true }
+gpui-component = { version = "1.1.0", optional = true }
+gpui_platform = { version = "0.3.0", default-features = false, features = ["font-kit", "x11", "wayland", "runtime_shaders"], optional = true }
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
+rustix = { version = "1.1.7", features = ["process"] }
+signal-hook = { version = "0.4.6", default-features = false }
+
+[dev-dependencies]
+rustix = { version = "1.1.7", features = ["event", "fs", "process", "pty", "termios"] }
+tempfile = "3.27.0"
