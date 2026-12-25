@@ -1,147 +1,238 @@
 //! The commit list with its graph.
 
-use std::ops::Range;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, MouseButton, div, px, uniform_list};
+use gpui::{AnyElement, Context, Div, FontWeight, MouseButton, SharedString, div, px};
 use gpui_component::ActiveTheme;
-use gpui_component::scroll::ScrollableElement;
 
-use super::rows::{self, ROW_HEIGHT, mark_selected, shortened};
+use super::components::{
+    badge, loading, panel_header, placeholder, section_title, segment, segments, small_button, small_text,
+    tip,
+};
+use super::ref_labels::{RefKind, RefLabel, ref_labels};
+use super::rows::shortened;
+use super::sidebar::open_page;
+use super::theme::{Palette, SMALL_SIZE};
 use super::view::MainView;
-use super::{graph, theme};
-use crate::app::Panel;
-use crate::app::history::{Paging, WORKING_TREE_ROW};
+use super::{graph, icons};
+use crate::app::history::Paging;
+use crate::app::page::Page;
+use crate::app::{Panel, Scope};
+use crate::git::branches::BranchKind;
 use crate::git::history::Commit;
+use crate::relative_time::relative_time;
 use crate::text::printable;
 
-const ID_WIDTH: f32 = 72.0;
-/// Below this width the author and the date make room for the subject.
-const WIDTH_FOR_DETAILS: f32 = 760.0;
-const AUTHOR_WIDTH: f32 = 150.0;
-const DATE_WIDTH: f32 = 130.0;
+/// Two lines: what was done, then who did it and when.
+pub const COMMIT_ROW: f32 = 48.0;
+/// Further branches and tags are only counted.
+const MOST_LABELS: usize = 2;
+const WIDEST_LABEL: f32 = 150.0;
 
 impl MainView {
-    pub fn render_history(&self, has_room: bool, cx: &mut Context<Self>) -> AnyElement {
-        let row_count = self.app.history.row_count();
-        let list = uniform_list(
-            "history",
-            row_count,
-            cx.processor(move |view, range: Range<usize>, _, cx| {
-                range.map(|row| view.render_history_row(row, has_room, cx)).collect::<Vec<_>>()
-            }),
-        )
-        .size_full()
-        .track_scroll(&self.history_scroll);
+    pub fn render_history(&self, cx: &Context<Self>) -> AnyElement {
+        let history = &self.app.history;
+        let palette = Palette::of(cx);
+        let is_loading = !self.app.has_looked() || history.paging == Paging::Outdated;
+        let content = if !history.commits.is_empty() {
+            let list = self.history_list.list("history", history.commits.len(), cx, |view, index, cx| {
+                view.render_commit_row(index, cx)
+            });
+            self.history_list.scrollable(list).into_any_element()
+        } else if is_loading {
+            loading("loading-history", &palette)
+        } else {
+            self.render_empty_history(cx)
+        };
+        self.panel(Panel::History, cx).child(self.render_history_header(cx)).child(content).into_any_element()
+    }
 
-        self.panel(Panel::History, self.history_title(), cx)
+    fn render_history_header(&self, cx: &Context<Self>) -> Div {
+        let palette = Palette::of(cx);
+        let title = self.app.query().map_or("Commits".to_owned(), |query| format!("“{}”", printable(query)));
+        let scope = |id, label, tooltip, scope| {
+            segment(id, self.app.scope == scope, &palette).child(label).tooltip(tip(tooltip)).on_click(
+                cx.listener(move |view, _, window, cx| {
+                    view.app.set_scope(scope);
+                    view.after_input(window, cx);
+                }),
+            )
+        };
+        panel_header(&palette)
+            .child(section_title(title).min_w_0())
+            .child(small_text(self.commit_count(), &palette).flex_1().min_w(px(40.0)))
+            .when(self.app.history.paging == Paging::Stopped, |header| {
+                header.child(small_button("continue", "Load again").on_click(cx.listener(
+                    |view, _, window, cx| {
+                        view.app.reload();
+                        view.after_input(window, cx);
+                    },
+                )))
+            })
+            .child(
+                segments(&palette)
+                    .child(scope("all-branches", "All", "Commits of all branches (A)", Scope::AllBranches))
+                    .child(scope(
+                        "current-branch",
+                        "Current",
+                        "Commits of the current branch only (A)",
+                        Scope::CurrentBranch,
+                    )),
+            )
+    }
+
+    fn commit_count(&self) -> String {
+        let count = self.app.history.commits.len();
+        let kind = if self.app.query().is_some() { " found" } else { "" };
+        let more = if self.app.history.paging == Paging::AllLoaded { "" } else { "+" };
+        format!("{count}{more}{kind}")
+    }
+
+    fn render_empty_history(&self, cx: &Context<Self>) -> AnyElement {
+        let palette = Palette::of(cx);
+        let (content, button) = if self.app.query().is_some() {
+            let clear = small_button("clear-search", "Clear search");
+            let explanation = "No message, author or commit id contains this text.";
+            (
+                placeholder(icons::NOT_FOUND, "No commits found", explanation, &palette),
+                clear.on_click(cx.listener(|view, _, window, cx| view.clear_search(window, cx))),
+            )
+        } else {
+            let show = small_button("show-changes", "Show changes");
+            let explanation = "Stage your files and write the first commit.";
+            (
+                placeholder(icons::COMMIT, "No commits yet", explanation, &palette),
+                show.on_click(cx.listener(open_page(Page::Changes))),
+            )
+        };
+        content.child(div().pt_2().child(button)).into_any_element()
+    }
+
+    fn render_commit_row(&self, index: usize, cx: &Context<Self>) -> Option<AnyElement> {
+        let commit = self.app.history.commits.get(index)?;
+        let palette = Palette::of(cx);
+        // The first row of the state stands for the uncommitted changes, which have their own page.
+        let row = index + 1;
+        let is_selected = self.app.history.cursor.selected() == row;
+        let has_keyboard = self.app.focus == Panel::History;
+        let hover = palette.hover();
+        let graph = self.app.history.graph.rows.get(index);
+        let element = div()
+            .id(index)
+            .w_full()
+            .h(px(COMMIT_ROW))
+            .pl_3()
+            .pr_4()
+            .gap_2()
+            .flex()
+            .items_center()
+            .when(is_selected, |row| row.bg(palette.selection(has_keyboard)))
+            .when(!is_selected, |row| row.hover(move |style| style.bg(hover)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |view, _, window, cx| {
+                    view.focus_panel(Panel::History, window, cx);
+                    view.app.select_commit_row(row);
+                    view.after_input(window, cx);
+                }),
+            )
+            .children(graph.map(|row| graph::draw(row.clone(), self.graph_width, &palette)))
+            .child(self.render_commit_text(commit, cx));
+        Some(element.into_any_element())
+    }
+
+    fn render_commit_text(&self, commit: &Commit, cx: &Context<Self>) -> Div {
+        let palette = Palette::of(cx);
+        let subject = shortened(&printable(&commit.subject));
+        div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
             .child(
                 div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .font_family(cx.theme().mono_font_family.clone())
-                    .child(list)
-                    .vertical_scrollbar(&self.history_scroll),
+                    .flex()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(
+                        div()
+                            .id("subject")
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(subject.clone())
+                            .tooltip(tip(subject)),
+                    )
+                    .children(self.render_ref_labels(commit, MOST_LABELS, &palette)),
             )
-            .into_any_element()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(SMALL_SIZE))
+                    .text_color(palette.secondary)
+                    .child(div().flex_1().min_w_0().truncate().child(format!(
+                        "{}, {}",
+                        printable(&commit.author),
+                        time_text(commit)
+                    )))
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_family(cx.theme().mono_font_family.clone())
+                            .child(commit.short_id.clone()),
+                    ),
+            )
     }
 
-    fn history_title(&self) -> String {
-        let history = &self.app.history;
-        let suffix = match history.paging {
-            Paging::MoreToLoad | Paging::Outdated => "+",
-            Paging::AllLoaded => "",
-            Paging::Stopped => "+ (stopped, r reloads)",
+    pub fn render_ref_labels(&self, commit: &Commit, most: usize, palette: &Palette) -> Vec<AnyElement> {
+        let branches = &self.app.snapshot.refs.branches;
+        let is_remote = |name: &str| {
+            branches.iter().any(|branch| branch.kind == BranchKind::Remote && branch.name == name)
         };
-        let count = history.commits.len();
-        let kind = if self.app.query().is_some() { "Matching commits" } else { "Commits" };
-        format!("{kind} ({count}{suffix})")
-    }
-
-    fn render_history_row(&self, row: usize, has_room: bool, cx: &mut Context<Self>) -> AnyElement {
-        let is_selected = self.app.history.cursor.selected() == row;
-        let element = rows::row(row).on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |view, _, window, cx| {
-                view.focus_panel(Panel::History, window, cx);
-                view.app.select_commit_row(row);
-                view.after_input(window, cx);
-            }),
-        );
-        let element = mark_selected(element, is_selected, self.app.focus == Panel::History, cx);
-        let commit_index = row.checked_sub(WORKING_TREE_ROW + 1);
-        match commit_index.and_then(|index| Some((index, self.app.history.commits.get(index)?))) {
-            None => {
-                let count = self.app.snapshot.tree.change_count();
-                element.font_weight(gpui::FontWeight::BOLD).child(format!("Uncommitted changes ({count})"))
-            }
-            Some((index, commit)) => element
-                .children(self.render_graph_row(index, cx))
-                .children(commit_cells(commit, has_room, cx)),
-        }
-        .into_any_element()
-    }
-
-    fn render_graph_row(&self, index: usize, cx: &Context<Self>) -> Option<AnyElement> {
-        let row = self.app.history.graph.rows.get(index)?;
-        Some(graph::draw(row.clone(), self.graph_width, cx))
-    }
-
-    pub fn has_room_for_details(width: f32) -> bool {
-        width >= WIDTH_FOR_DETAILS
+        let labels = ref_labels(&commit.refs, is_remote);
+        let omitted: Vec<String> = labels.iter().skip(most).map(|label| printable(&label.name)).collect();
+        let more = (!omitted.is_empty()).then(|| {
+            let count = small_text(format!("+{}", omitted.len()), palette);
+            count.id("more-refs").flex_none().tooltip(tip(omitted.join(", "))).into_any_element()
+        });
+        labels.iter().take(most).map(|label| label_badge(label, palette)).chain(more).collect()
     }
 
     /// The graph is as wide as the rows on the screen need, so the text does not start far away.
     pub fn measure_graph(&mut self) {
         let rows = &self.app.history.graph.rows;
-        let visible = rows::visible(&self.history_scroll);
+        let visible = self.history_list.visible();
         let start = visible.first.saturating_sub(1).min(rows.len());
-        let end = (start + visible.count + 2).min(rows.len());
+        let end = (start + visible.count + 3).min(rows.len());
         self.graph_width = graph::width(&rows[start..end]);
         self.app.last_visible_commit = visible.first + visible.count;
     }
 }
 
-fn commit_cells(commit: &Commit, has_room: bool, cx: &Context<MainView>) -> Vec<AnyElement> {
-    let theme_colors = cx.theme();
-    let muted = theme_colors.muted_foreground;
-    let mut cells = vec![
-        div()
-            .w(px(ID_WIDTH))
-            .flex_none()
-            .overflow_hidden()
-            .text_color(theme_colors.yellow)
-            .child(commit.short_id.clone())
-            .into_any_element(),
-    ];
-    if !commit.refs.is_empty() {
-        let color = theme::graph_color(2, cx);
-        cells.push(
-            div()
-                .flex_none()
-                .max_w(gpui::relative(0.4))
-                .h(px(ROW_HEIGHT - 6.0))
-                .px_1()
-                .rounded(px(3.0))
-                .border_1()
-                .border_color(color)
-                .text_color(color)
-                .flex()
-                .items_center()
-                .text_xs()
-                .child(div().min_w_0().truncate().child(printable(&commit.refs)))
-                .into_any_element(),
-        );
-    }
-    let subject = shortened(&printable(&commit.subject));
-    cells.push(div().flex_1().min_w_0().truncate().child(subject).into_any_element());
-    if has_room {
-        let detail = |width, text: String| {
-            div().w(px(width)).flex_none().truncate().text_color(muted).child(text).into_any_element()
-        };
-        cells.push(detail(AUTHOR_WIDTH, printable(&commit.author)));
-        cells.push(detail(DATE_WIDTH, commit.date.clone()));
-    }
-    cells
+fn label_badge(label: &RefLabel, palette: &Palette) -> AnyElement {
+    let (path, color) = match label.kind {
+        RefKind::Current => (icons::CHECK, palette.accent),
+        RefKind::Branch => (icons::BRANCH, palette.success),
+        RefKind::RemoteBranch => (icons::REMOTE, palette.secondary),
+        RefKind::Tag => (icons::TAG, palette.warning),
+    };
+    let name = SharedString::from(printable(&label.name));
+    badge(path, name.clone(), color)
+        .max_w(px(WIDEST_LABEL))
+        .flex_none()
+        .id(name.clone())
+        .tooltip(tip(name))
+        .into_any_element()
+}
+
+/// Such as `3 hours ago`, or the date when that says more.
+pub fn time_text(commit: &Commit) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok();
+    let now = now.and_then(|now| i64::try_from(now.as_secs()).ok());
+    let relative = commit.timestamp.zip(now).and_then(|(then, now)| relative_time(then, now));
+    relative.unwrap_or_else(|| commit.date.clone())
 }

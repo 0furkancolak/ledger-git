@@ -15,10 +15,10 @@ pub fn relative_time(then: i64, now: i64) -> Option<String> {
     let seconds = now.checked_sub(then)?;
     match seconds {
         ..0 | LONGEST_AGO.. => None,
-        ..MINUTE => Some("just now".to_owned()),
-        ..HOUR => Some(ago(seconds / MINUTE, "minute")),
-        ..DAY => Some(ago(seconds / HOUR, "hour")),
-        _ => Some(ago(seconds / DAY, "day")),
+        0..MINUTE => Some("just now".to_owned()),
+        MINUTE..HOUR => Some(ago(seconds / MINUTE, "minute")),
+        HOUR..DAY => Some(ago(seconds / HOUR, "hour")),
+        DAY..LONGEST_AGO => Some(ago(seconds / DAY, "day")),
     }
 }
 

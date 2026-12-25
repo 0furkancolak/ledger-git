@@ -1,17 +1,17 @@
 //! Draws the commit graph next to the history, one row at a time.
 
 use gpui::prelude::*;
-use gpui::{
-    AnyElement, App, Bounds, Hsla, PathBuilder, Pixels, Point, Window, canvas, fill, point, px, size,
-};
+use gpui::{AnyElement, Bounds, Hsla, PathBuilder, Pixels, Point, Window, canvas, fill, point, px, size};
 
-use super::rows::ROW_HEIGHT;
-use super::theme;
+use super::history::COMMIT_ROW;
+use super::theme::Palette;
 use crate::app::graph::{Edge, GraphRow};
 
-const LANE_WIDTH: f32 = 12.0;
-const LINE_WIDTH: f32 = 1.5;
-const DOT_SIZE: f32 = 8.0;
+const LANE_WIDTH: f32 = 14.0;
+const LINE_WIDTH: f32 = 2.0;
+const DOT_SIZE: f32 = 10.0;
+/// Makes a ring of the dot, which stands out from the lines.
+const HOLE_SIZE: f32 = 4.0;
 /// Further lanes are cut off, so there is always room for the text.
 const MOST_LANES: usize = 12;
 
@@ -25,12 +25,13 @@ pub fn width(rows: &[GraphRow]) -> f32 {
     lanes.min(MOST_LANES) as f32 * LANE_WIDTH
 }
 
-pub fn draw(row: GraphRow, width: f32, cx: &App) -> AnyElement {
+pub fn draw(row: GraphRow, width: f32, palette: &Palette) -> AnyElement {
     let colored = |edges: &[Edge]| -> Vec<(Edge, Hsla)> {
-        edges.iter().map(|edge| (*edge, theme::graph_color(edge.color, cx))).collect()
+        edges.iter().map(|edge| (*edge, palette.of_graph_line(edge.color))).collect()
     };
     let (above, below) = (colored(&row.above), colored(&row.below));
-    let dot_color = theme::graph_color(row.color, cx);
+    let dot_color = palette.of_graph_line(row.color);
+    let surface = palette.surface;
     canvas(
         |_, _, _| (),
         move |bounds, (), window, _| {
@@ -41,11 +42,13 @@ pub fn draw(row: GraphRow, width: f32, cx: &App) -> AnyElement {
             for (edge, color) in below {
                 draw_edge(edge, color, &bounds, middle, bounds.size.height, window);
             }
-            draw_dot(position(&bounds, row.lane, middle), dot_color, window);
+            let center = position(&bounds, row.lane, middle);
+            draw_dot(center, DOT_SIZE, dot_color, window);
+            draw_dot(center, HOLE_SIZE, surface, window);
         },
     )
     .w(px(width))
-    .h(px(ROW_HEIGHT))
+    .h(px(COMMIT_ROW))
     .flex_none()
     .overflow_hidden()
     .into_any_element()
@@ -79,8 +82,8 @@ fn draw_edge(
     }
 }
 
-fn draw_dot(center: Point<Pixels>, color: Hsla, window: &mut Window) {
-    let half = px(DOT_SIZE / 2.0);
-    let bounds = Bounds::new(center - point(half, half), size(px(DOT_SIZE), px(DOT_SIZE)));
+fn draw_dot(center: Point<Pixels>, dot_size: f32, color: Hsla, window: &mut Window) {
+    let half = px(dot_size / 2.0);
+    let bounds = Bounds::new(center - point(half, half), size(px(dot_size), px(dot_size)));
     window.paint_quad(fill(bounds, color).corner_radii(half));
 }

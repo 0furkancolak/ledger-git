@@ -32,6 +32,8 @@ use job::{Action, Findings, Job, LookReason, RunningJob};
 use message::MessageEditor;
 use refresh::RefreshTimer;
 
+/// The notice after something did not work, next to the explanation.
+pub const FAILED: &str = "Failed";
 const KEY_IGNORED: &str = "Key ignored, the previous action was still running";
 const HUNK_KEY_IGNORED: &str = "Key ignored, the diff was still being read";
 const WAIT_FOR_ACTION: &str = "An action is running; press Esc to cancel it";
@@ -296,7 +298,7 @@ impl App {
             // run while something is being written.
             self.notice = error.to_string();
         } else {
-            self.notify("Failed");
+            self.notify(FAILED);
             // Hooks usually explain themselves in their last lines.
             self.dialog = Dialog::Error { explanation: error.to_string(), scroll: Scroll::at_end() };
         }

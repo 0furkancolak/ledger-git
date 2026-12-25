@@ -1,0 +1,64 @@
+//! The icons, which are part of the program. They come from Lucide, see `assets/icons/LICENSE`.
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Hsla, Result, SharedString, prelude::*, px};
+use gpui_component::Icon;
+
+/// Declares a constant for each icon, and the list of their files.
+macro_rules! icons {
+    ($($name:ident = $file:literal),* $(,)?) => {
+        $(pub const $name: &str = concat!("icons/", $file, ".svg");)*
+
+        const FILES: &[(&str, &[u8])] = &[
+            $(($name, include_bytes!(concat!("../../assets/icons/", $file, ".svg")))),*
+        ];
+    };
+}
+
+icons! {
+    ALERT = "circle-alert",
+    BRANCH = "git-branch",
+    CHECK = "check",
+    CLEAN = "circle-check",
+    CLOCK = "clock",
+    CLOSE = "x",
+    COMMIT = "git-commit-horizontal",
+    DARK = "moon",
+    DIFF = "file-diff",
+    FILE = "file",
+    HISTORY = "history",
+    INFO = "info",
+    KEYBOARD = "keyboard",
+    LIGHT = "sun",
+    LOADING = "loader-circle",
+    NOT_FOUND = "search-x",
+    RELOAD = "refresh-cw",
+    REMOTE = "cloud",
+    REPOSITORY = "folder-git-2",
+    SEARCH = "search",
+    TAG = "tag",
+    USER = "user",
+}
+
+/// What `gpui-component` calls the icon of the button that empties an input field.
+const CLOSE_OF_COMPONENTS: &str = "icons/close.svg";
+
+pub struct Icons;
+
+impl AssetSource for Icons {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        let path = if path == CLOSE_OF_COMPONENTS { CLOSE } else { path };
+        let file = FILES.iter().find(|(name, _)| *name == path);
+        Ok(file.map(|(_, content)| Cow::Borrowed(*content)))
+    }
+
+    fn list(&self, directory: &str) -> Result<Vec<SharedString>> {
+        let names = FILES.iter().map(|(name, _)| *name);
+        Ok(names.filter(|name| name.starts_with(directory)).map(SharedString::from).collect())
+    }
+}
+
+pub fn icon(path: &'static str, size: f32, color: Hsla) -> Icon {
+    Icon::empty().path(path).size(px(size)).text_color(color).flex_none()
+}

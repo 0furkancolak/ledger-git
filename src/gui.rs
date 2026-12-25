@@ -15,21 +15,29 @@ use crate::git::Repository;
 use crate::signals;
 
 mod branches;
+mod commit_details;
+mod commit_editor;
+mod components;
 mod diff;
 mod display;
 mod files;
 mod graph;
+mod grouped;
 mod history;
+mod icons;
 mod keys;
+mod layout;
 mod overlay;
+mod ref_labels;
 mod rows;
+mod sidebar;
 mod theme;
 mod view;
 
 use view::MainView;
 
 const INITIAL_WIDTH: f32 = 1200.0;
-const INITIAL_HEIGHT: f32 = 780.0;
+const INITIAL_HEIGHT: f32 = 760.0;
 const SMALLEST_WIDTH: f32 = 560.0;
 const SMALLEST_HEIGHT: f32 = 380.0;
 
@@ -44,7 +52,7 @@ pub fn run(path: &Path) -> Result<(), Box<dyn Error>> {
     let stop_requested = signals::watch()?;
     let failure = Rc::new(RefCell::new(None));
 
-    gpui_platform::application().run({
+    gpui_platform::application().with_assets(icons::Icons).run({
         let failure = Rc::clone(&failure);
         move |cx| {
             gpui_component::init(cx);

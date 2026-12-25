@@ -1,69 +1,126 @@
-//! Boxes drawn over the window: errors, help, a whole commit message, and the branch list.
+//! Boxes drawn over the window: errors, the keys, a whole commit message, and the branch choice.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, MouseButton, SharedString, div, px, relative};
+use gpui::{AnyElement, Context, Div, MouseButton, SharedString, div, px, relative};
 use gpui_component::ActiveTheme;
 
+use super::components::{icon_button, key_label, section_title, small_button};
+use super::icons::{self, icon};
 use super::rows::shortened;
+use super::theme::{CARD_RADIUS, Palette, SMALL_SIZE};
 use super::view::MainView;
 use crate::app::Dialog;
 use crate::text::printable_line;
 
-const WIDTH: f32 = 640.0;
+const WIDTH: f32 = 560.0;
 /// Every line is laid out, also those that are scrolled away.
 const MOST_LINES: usize = 500;
 
-const HELP: &str = "\
-Tab, Shift+Tab: go to the next or previous panel
-↑ ↓, PgUp PgDn, g G: select a row, or scroll the diff
-← →: scroll the diff sideways
+const CONTROL: &str = if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" };
 
-Space, s, u: toggle, stage or unstage the file (in Files) or the marked hunk (in Diff)
-n, p: next or previous hunk (in Diff)
-c: write a commit message
-Ctrl+S or Ctrl+Enter (⌘ on macOS): commit
+/// `^` stands for the Control or Command key.
+struct Shortcut(&'static [&'static str], &'static str);
 
-/ or Ctrl+F (⌘F): search by message, author or commit id
-a: show the current branch or all branches
-b: switch to another local branch
-r: read everything again
-Esc: cancel the running work, or leave the search
-q, Ctrl+Q (⌘Q), Ctrl+W (⌘W): quit";
+struct ShortcutGroup {
+    title: &'static str,
+    shortcuts: &'static [Shortcut],
+}
+
+const SHORTCUTS: [ShortcutGroup; 3] = [
+    ShortcutGroup {
+        title: "Move around",
+        shortcuts: &[
+            Shortcut(&["1", "2"], "Changes, history"),
+            Shortcut(&["Tab", "Shift+Tab"], "Next or previous panel"),
+            Shortcut(&["↑", "↓"], "Select a row, or scroll the diff"),
+            Shortcut(&["PgUp", "PgDn", "G"], "Page up, page down, to the end"),
+            Shortcut(&["←", "→"], "Scroll the diff sideways"),
+            Shortcut(&["B"], "Switch to another branch"),
+        ],
+    },
+    ShortcutGroup {
+        title: "Commit",
+        shortcuts: &[
+            Shortcut(&["Space"], "Stage or unstage the file, or the hunk in the diff"),
+            Shortcut(&["S", "U"], "Only stage, only unstage"),
+            Shortcut(&["N", "P"], "Next or previous hunk"),
+            Shortcut(&["C"], "Write a commit message"),
+            Shortcut(&["^S", "^Enter"], "Commit"),
+        ],
+    },
+    ShortcutGroup {
+        title: "Look up",
+        shortcuts: &[
+            Shortcut(&["/", "^F"], "Search by message, author or commit id"),
+            Shortcut(&["A"], "Commits of all branches, or only of the current one"),
+            Shortcut(&["M"], "Show the whole commit message"),
+            Shortcut(&["R"], "Read everything again"),
+            Shortcut(&["Esc"], "Cancel the running work, or leave the search"),
+            Shortcut(&["^Q", "^W"], "Quit"),
+        ],
+    },
+];
 
 impl MainView {
-    pub fn render_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (title, content) = match &self.app.dialog {
+    pub fn render_overlay(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let palette = Palette::of(cx);
+        let (path, color, title, content) = match &self.app.dialog {
             // The window has a permanent place for these.
             Dialog::None | Dialog::CommitMessage | Dialog::Search => return None,
-            Dialog::Branches(cursor) => ("Switch to a branch", self.render_branch_overlay(*cursor, cx)),
-            Dialog::CommitDetails(_) => {
-                ("Commit message", self.render_text(self.app.commit_message.as_deref().unwrap_or("Loading…")))
+            Dialog::Branches(cursor) => {
+                let choice = self.render_branch_choice(*cursor, cx);
+                (icons::BRANCH, palette.secondary, "Switch to a branch", choice)
             }
-            Dialog::Help(_) => ("Keys", self.render_text(HELP)),
-            Dialog::Error { explanation, .. } => ("Error", self.render_text(explanation)),
+            Dialog::CommitDetails(_) => {
+                let message = self.app.commit_message.as_deref().unwrap_or("Loading…");
+                let text = self.scrollable_text().children(text_lines(message)).into_any_element();
+                (icons::COMMIT, palette.secondary, "Commit message", text)
+            }
+            Dialog::Help(_) => {
+                let groups = SHORTCUTS.iter().map(|group| shortcut_group(group, &palette));
+                let text = self.scrollable_text().flex().flex_col().gap_4().children(groups);
+                (icons::KEYBOARD, palette.secondary, "Keyboard shortcuts", text.into_any_element())
+            }
+            Dialog::Error { explanation, .. } => {
+                (icons::ALERT, palette.error, "That did not work", self.render_error(explanation, cx))
+            }
         };
-        let theme = cx.theme();
-        let is_error = matches!(self.app.dialog, Dialog::Error { .. });
-        let border = if is_error { theme.danger } else { theme.border };
+        let close = icon_button("close-overlay", icons::CLOSE, "Close (Esc)", &palette)
+            .on_click(cx.listener(|view, _, window, cx| view.close_overlay(window, cx)));
+        let header = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap_2()
+            .pl_4()
+            .pr_2()
+            .py_2()
+            .child(icon(path, 16.0, color))
+            .child(section_title(title).flex_1())
+            .child(close);
+        Some(self.render_card(header, content, cx))
+    }
+
+    fn render_card(&self, header: Div, content: AnyElement, cx: &Context<Self>) -> AnyElement {
+        let palette = Palette::of(cx);
         let card = div()
             .id("overlay-card")
             .occlude()
             .w(px(WIDTH))
             .max_w(relative(0.94))
-            .max_h(relative(0.86))
-            .min_h(px(140.0))
+            .max_h(relative(0.9))
+            .pb_2()
             .flex()
             .flex_col()
-            .rounded(theme.radius)
+            .rounded(px(CARD_RADIUS))
             .border_1()
-            .border_color(border)
-            .bg(theme.popover)
-            .text_color(theme.popover_foreground)
-            .shadow_lg()
-            .child(div().flex_none().p_2().font_weight(gpui::FontWeight::BOLD).child(title))
-            .child(content)
-            .child(div().flex_none().p_2().text_color(theme.muted_foreground).child("Esc closes"));
-        let backdrop = div()
+            .border_color(palette.border)
+            .bg(palette.surface)
+            .overflow_hidden()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(header)
+            .child(content);
+        div()
             .id("overlay")
             .occlude()
             .absolute()
@@ -71,29 +128,62 @@ impl MainView {
             .flex()
             .items_center()
             .justify_center()
-            .bg(theme.overlay)
+            .bg(gpui::black().opacity(0.4))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|view, _, window, cx| {
-                    view.app.dialog = Dialog::None;
-                    view.after_input(window, cx);
-                }),
+                cx.listener(|view, _, window, cx| view.close_overlay(window, cx)),
             )
-            .child(card.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()));
-        Some(backdrop.into_any_element())
+            .child(card)
+            .into_any_element()
     }
 
-    fn render_text(&self, text: &str) -> AnyElement {
+    fn scrollable_text(&self) -> gpui::Stateful<Div> {
         div()
             .id("overlay-text")
-            .flex_1()
+            .flex_initial()
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.overlay_scroll)
-            .px_2()
-            .children(text_lines(text))
+            .px_4()
+            .pb_2()
+    }
+
+    /// What git or a hook wrote, whose columns are often aligned.
+    fn render_error(&self, explanation: &str, cx: &Context<Self>) -> AnyElement {
+        let text = self
+            .scrollable_text()
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(px(SMALL_SIZE))
+            .children(text_lines(explanation));
+        let close = small_button("close-error", "Close")
+            .on_click(cx.listener(|view, _, window, cx| view.close_overlay(window, cx)));
+        div()
+            .flex_initial()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(text)
+            .child(div().flex_none().flex().justify_end().px_4().py_2().child(close))
             .into_any_element()
     }
+}
+
+fn shortcut_group(group: &ShortcutGroup, palette: &Palette) -> Div {
+    let line = |Shortcut(keys, meaning): &Shortcut| {
+        let keys = keys.iter().map(|key| key_label(key.replace('^', CONTROL), palette));
+        div()
+            .flex()
+            .items_center()
+            .gap_4()
+            .child(div().flex_1().min_w_0().truncate().child(*meaning))
+            .child(div().flex_none().flex().gap_1().children(keys))
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(div().text_size(px(SMALL_SIZE)).text_color(palette.secondary).child(group.title))
+        .children(group.shortcuts.iter().map(line))
 }
 
 /// The last lines of a long text, because that is where programs explain why they failed.

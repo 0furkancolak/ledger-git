@@ -2,22 +2,22 @@ use gpui::Modifiers;
 
 use super::*;
 
-fn translated(key: &str, typed: Option<&str>, modifiers: Modifiers) -> Option<Event> {
+fn translated(key: &str, typed: Option<&str>, modifiers: Modifiers) -> Option<KeyCode> {
     let key_char = typed.map(str::to_owned);
-    terminal_event(&Keystroke { modifiers, key: key.to_owned(), key_char })
+    terminal_key(&Keystroke { modifiers, key: key.to_owned(), key_char })
 }
 
 #[test]
 fn named_keys_and_characters_are_translated() {
-    assert_eq!(translated("pagedown", None, Modifiers::none()), Some(event(KeyCode::PageDown)));
-    assert_eq!(translated("space", Some(" "), Modifiers::none()), Some(event(KeyCode::Char(' '))));
-    assert_eq!(translated("g", Some("G"), Modifiers::shift()), Some(event(KeyCode::Char('G'))));
+    assert_eq!(translated("pagedown", None, Modifiers::none()), Some(KeyCode::PageDown));
+    assert_eq!(translated("space", Some(" "), Modifiers::none()), Some(KeyCode::Char(' ')));
+    assert_eq!(translated("g", Some("G"), Modifiers::shift()), Some(KeyCode::Char('G')));
 }
 
 #[test]
 fn the_typed_character_counts_and_not_the_key_it_is_printed_on() {
     // A slash on a Turkish keyboard.
-    assert_eq!(translated("7", Some("/"), Modifiers::shift()), Some(event(KeyCode::Char('/'))));
+    assert_eq!(translated("7", Some("/"), Modifiers::shift()), Some(KeyCode::Char('/')));
 }
 
 #[test]

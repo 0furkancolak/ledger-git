@@ -12,12 +12,12 @@ pub const CONTEXT: &str = "Ledger";
 actions!(ledger, [Quit, NextPanel, PreviousPanel, Leave, Commit, Search]);
 
 /// `None` for keys without a meaning here, such as shortcuts of the window system.
-pub fn terminal_event(keystroke: &Keystroke) -> Option<Event> {
+pub fn terminal_key(keystroke: &Keystroke) -> Option<KeyCode> {
     let modifiers = &keystroke.modifiers;
     if modifiers.control || modifiers.platform || modifiers.alt || modifiers.function {
         return None;
     }
-    let code = match keystroke.key.as_str() {
+    Some(match keystroke.key.as_str() {
         "up" => KeyCode::Up,
         "down" => KeyCode::Down,
         "left" => KeyCode::Left,
@@ -31,8 +31,7 @@ pub fn terminal_event(keystroke: &Keystroke) -> Option<Event> {
         "space" => KeyCode::Char(' '),
         // What was typed depends on the keyboard layout: `/` needs Shift on some.
         key => KeyCode::Char(only_character(keystroke.key_char.as_deref().unwrap_or(key))?),
-    };
-    Some(event(code))
+    })
 }
 
 pub fn event(code: KeyCode) -> Event {
