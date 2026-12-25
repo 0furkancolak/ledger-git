@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=ledger-git
+Comment=History, diffs and commits of a git repository
+Comment[tr]=Bir git reposunun geçmişi, farkları ve commit'leri
+Exec=ledger-git --gui
+Icon=ledger-git
+Terminal=false
+Categories=Development;RevisionControl;
+StartupWMClass=ledger-git
