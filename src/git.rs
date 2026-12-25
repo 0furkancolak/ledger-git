@@ -8,15 +8,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use self::filter::FilterError;
 use crate::process::{self, CancelToken, Completeness, Output, Overflow, ProcessError, Request};
 use crate::text;
 
 pub mod actions;
+pub mod blame;
 pub mod branches;
 pub mod diff;
+pub mod filter;
 pub mod history;
 mod hunk;
+pub mod remote;
 pub mod snapshot;
+pub mod stash;
+pub mod statistics;
 pub mod status;
 
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
@@ -55,6 +61,8 @@ pub enum GitError {
     MessageTooLong,
     SubmoduleContent,
     UnusableQuery,
+    UnusableFilter(FilterError),
+    NoRemote,
     HunkOutdated,
     NotDivisible,
     NestedRepositoryWithoutCommits(PathBuf),
@@ -86,6 +94,8 @@ impl fmt::Display for GitError {
                 text::printable_path(path)
             ),
             Self::UnusableQuery => write!(f, "a search needs 1 to 200 characters on one line"),
+            Self::UnusableFilter(error) => write!(f, "{error}"),
+            Self::NoRemote => write!(f, "this repository has no remote to fetch from"),
             Self::HunkOutdated => write!(f, "the file changed since this diff was read; try again"),
             Self::NotDivisible => write!(f, "this change can only be staged or unstaged as a whole file"),
             Self::EmptyMessage => write!(f, "the commit message is empty"),

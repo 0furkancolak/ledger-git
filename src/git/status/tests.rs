@@ -13,6 +13,7 @@ fn reads_the_branch_and_its_commit() {
     let tree = parse(b"# branch.oid abc\0# branch.head main\0# branch.ab +1 -0\0").unwrap();
     assert_eq!(tree.branch, "main");
     assert_eq!(tree.head.as_deref(), Some("abc"));
+    assert_eq!(tree.distance, Some(Distance { ahead: 1, behind: 0 }));
 }
 
 #[test]

@@ -10,13 +10,18 @@ use super::{
     ChangeKind, DIFF_LIMIT, FileChange, GitError, READ_TIMEOUT, Repository, ensure_success, explain_failure,
 };
 use crate::process::{self, CancelToken, Completeness, Output, Overflow, Request};
+use crate::syntax::{self, Highlighter, Language};
 use crate::text;
 
 mod numbers;
+mod pairs;
 #[cfg(test)]
 mod tests;
+mod words;
 
 pub use numbers::LineNumbers;
+pub use pairs::SplitRow;
+pub use words::changed_parts;
 
 /// `git diff --no-index` reports "files differ" with this exit code.
 const FILES_DIFFER: i32 = 1;
@@ -24,12 +29,22 @@ const FILES_DIFFER: i32 = 1;
 /// Characters with a meaning in a `glob` pathspec.
 const GLOB_CHARACTERS: &[u8] = b"*?[]\\";
 
+/// Only the diff of a conflict, which has several marker columns, is searched for these.
+const CONFLICT_MARKERS: [&[u8]; 4] = [b"<<<<<<<", b"|||||||", b"=======", b">>>>>>>"];
+
 /// Which two versions of a file are compared.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Comparison {
     IndexToWorkTree,
     HeadToIndex,
-    Commit { id: String },
+    Commit {
+        id: String,
+    },
+    /// Two commits that need not be related.
+    Between {
+        from: String,
+        to: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +54,8 @@ pub enum LineKind {
     Context,
     Added,
     Removed,
+    /// Separates the two sides of a conflict.
+    ConflictMarker,
     Note,
 }
 
@@ -56,6 +73,16 @@ impl DiffLine {
 
     pub fn is_header(&self) -> bool {
         self.kind == LineKind::Header
+    }
+
+    /// The text without its marker. In the diff of a conflict the second marker stays.
+    pub fn content(&self) -> &str {
+        match self.kind {
+            LineKind::Added | LineKind::Removed | LineKind::Context | LineKind::ConflictMarker => {
+                self.text.strip_prefix(['+', '-', ' ']).unwrap_or(&self.text)
+            }
+            LineKind::Hunk | LineKind::Header | LineKind::Note => &self.text,
+        }
     }
 }
 
@@ -87,6 +114,12 @@ pub struct Diff {
     pub content_start: usize,
     /// The position of the longest line from `content_start` on.
     pub longest_content_line: usize,
+    /// The content for two columns, the old version on the left.
+    pub split_rows: Vec<SplitRow>,
+    /// For each of the lines, the one that replaced it or that it replaced.
+    pub counterparts: Vec<Option<usize>>,
+    /// For the content of each of the lines, the parts with a meaning in its programming language.
+    pub syntax: Vec<Vec<syntax::Span>>,
 }
 
 impl Diff {
@@ -96,10 +129,14 @@ impl Diff {
 
     fn new(lines: Vec<DiffLine>, hunks: Vec<Hunk>) -> Self {
         let content_start = lines.iter().position(|line| !line.is_header()).unwrap_or(0);
+        let split_rows = pairs::side_by_side(&lines, content_start);
         Self {
             longest_line: longest_line(&lines, 0),
             longest_content_line: longest_line(&lines, content_start),
             numbers: numbers::number_lines(&lines),
+            counterparts: pairs::counterparts(&split_rows, lines.len()),
+            split_rows,
+            syntax: vec![Vec::new(); lines.len()],
             content_start,
             lines,
             hunks,
@@ -143,10 +180,28 @@ impl Repository {
         change: &FileChange,
         cancel: &CancelToken,
     ) -> Result<Diff, GitError> {
+        let mut diff = self.plain_diff(comparison, change, cancel)?;
+        if let Some(language) = syntax::language_of(&change.path) {
+            diff.syntax = highlighted(&diff.lines, language);
+        }
+        Ok(diff)
+    }
+
+    fn plain_diff(
+        &self,
+        comparison: &Comparison,
+        change: &FileChange,
+        cancel: &CancelToken,
+    ) -> Result<Diff, GitError> {
         match comparison {
             Comparison::Commit { id } => {
                 let mut command = self.commit_diff_command();
                 command.args(["--patch", "--no-ext-diff", "--no-textconv", id]);
+                read_diff(with_paths(&mut command, change), cancel)
+            }
+            Comparison::Between { from, to } => {
+                let mut command = self.commit_diff_command();
+                command.args(["--patch", "--no-ext-diff", "--no-textconv", from, to]);
                 read_diff(with_paths(&mut command, change), cancel)
             }
             Comparison::HeadToIndex => {
@@ -203,6 +258,26 @@ impl Repository {
         }
         Ok(parse(&output))
     }
+}
+
+/// The old and the new version are separate texts, each with its own comments of several lines.
+fn highlighted(lines: &[DiffLine], language: &'static Language) -> Vec<Vec<syntax::Span>> {
+    let mut old = Highlighter::new(language);
+    let mut new = Highlighter::new(language);
+    let mut highlight = |line: &DiffLine| match line.kind {
+        LineKind::Context => {
+            old.highlight(line.content());
+            new.highlight(line.content())
+        }
+        LineKind::Added => new.highlight(line.content()),
+        LineKind::Removed => old.highlight(line.content()),
+        LineKind::Hunk => {
+            (old, new) = (Highlighter::new(language), Highlighter::new(language));
+            Vec::new()
+        }
+        LineKind::Header | LineKind::ConflictMarker | LineKind::Note => Vec::new(),
+    };
+    lines.iter().map(&mut highlight).collect()
 }
 
 fn with_paths<'a>(command: &'a mut Command, change: &FileChange) -> &'a mut Command {
@@ -334,7 +409,10 @@ impl Section {
             return LineKind::Header;
         };
         let markers = &line[..marker_columns.min(line.len())];
+        let is_conflict_marker =
+            markers.len() > 1 && CONFLICT_MARKERS.iter().any(|m| line[markers.len()..].starts_with(m));
         match line.first() {
+            _ if is_conflict_marker => LineKind::ConflictMarker,
             Some(b'@') => LineKind::Hunk,
             Some(b'\\') => LineKind::Note,
             _ if markers.contains(&b'+') => LineKind::Added,

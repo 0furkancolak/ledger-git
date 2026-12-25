@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::Read;
 
+use super::remote::Distance;
 use super::{
     ChangeKind, FileChange, GitError, MESSAGE_LIMIT, Repository, nul_terminated, path_from_bytes,
     read_converted, read_list,
@@ -25,6 +26,8 @@ pub struct WorkingTree {
     pub branch: String,
     /// The current commit; `None` in a repository without commits.
     pub head: Option<String>,
+    /// `None` without an upstream branch.
+    pub distance: Option<Distance>,
     pub unstaged: Vec<FileChange>,
     pub staged: Vec<FileChange>,
     /// The message git suggests for the commit that ends a merge, without its comments.
@@ -94,6 +97,7 @@ fn read_header(header: &[u8], tree: &mut WorkingTree) {
     let header = String::from_utf8_lossy(header);
     match header.split_once(' ') {
         Some(("branch.head", name)) => tree.branch = name.to_owned(),
+        Some(("branch.ab", distance)) => tree.distance = Distance::parse(distance),
         Some(("branch.oid", id)) if id != "(initial)" => tree.head = Some(id.to_owned()),
         _ => {}
     }

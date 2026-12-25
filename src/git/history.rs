@@ -1,8 +1,9 @@
 //! Commits in pages, and the files changed by one commit.
 
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 use std::process::Command;
 
+use super::filter::Filter;
 use super::{
     ChangeKind, FileChange, GitError, Repository, nul_terminated, path_from_bytes, read_converted, read_list,
 };
@@ -52,8 +53,7 @@ impl Repository {
         parse_commits(&read_converted(&mut command, Some(revisions(tips)), cancel)?)
     }
 
-    /// Finds commits reachable from `tips` whose message or author contains `query`, and the
-    /// commit whose id starts with it. Newest first.
+    /// Finds commits reachable from `tips` that match `query`, see `Filter`. Newest first.
     pub fn search(
         &self,
         query: &str,
@@ -64,19 +64,24 @@ impl Repository {
         if query.is_empty() || query.len() > QUERY_LIMIT || query.contains(char::is_control) {
             return Err(GitError::UnusableQuery);
         }
-        let mut found = BTreeSet::new();
-        for option in ["--grep", "--author"] {
+        let filter = Filter::parse(query).map_err(GitError::UnusableFilter)?;
+        // In the order git lists them, which decides between commits of the same second.
+        let mut found: Vec<String> = Vec::new();
+        for text_option in text_options(&filter) {
             let mut command = self.log_command();
             command.args(["--format=%H", "--fixed-strings", "--regexp-ignore-case"]);
-            command.arg(format!("--max-count={SEARCH_LIMIT}")).arg(format!("{option}={query}"));
+            command.arg(format!("--max-count={SEARCH_LIMIT}")).args(text_option).args(filter.arguments());
             let ids = read_converted(&mut command, Some(revisions(tips)), cancel)?;
             found.extend(nul_terminated(&ids).map(|id| String::from_utf8_lossy(id).into_owned()));
         }
-        found.extend(self.commit_with_id(query, cancel)?);
+        if filter.has_only_text() {
+            found.extend(self.commit_with_id(&filter.text, cancel)?);
+        }
         if found.is_empty() {
             return Ok(Vec::new());
         }
-        let found: Vec<String> = found.into_iter().collect();
+        let mut seen = HashSet::new();
+        found.retain(|id| seen.insert(id.clone()));
         let mut command = self.log_command();
         command.args(["--no-walk=sorted", COMMIT_FORMAT]);
         parse_commits(&read_converted(&mut command, Some(revisions(&found)), cancel)?)
@@ -125,12 +130,35 @@ impl Repository {
         parse_files(&read_list(&mut command, cancel)?)
     }
 
+    /// Lists the files that differ between two commits.
+    pub fn files_between(
+        &self,
+        from: &str,
+        to: &str,
+        cancel: &CancelToken,
+    ) -> Result<Vec<FileChange>, GitError> {
+        let mut command = self.commit_diff_command();
+        command.args(["--name-status", "-z", from, to, "--"]);
+        parse_files(&read_list(&mut command, cancel)?)
+    }
+
     pub(super) fn commit_diff_command(&self) -> Command {
         let mut command = self.reading_command();
         command.args(["diff-tree", "-r", "--root", "--no-commit-id", "--find-renames"]);
         command.arg("--diff-merges=first-parent");
         command
     }
+}
+
+/// The text may be in the message or in the name of the author, and git can only look for both
+/// at once. A second author would be an alternative to the first, not a further condition.
+fn text_options(filter: &Filter) -> Vec<Option<String>> {
+    if filter.text.is_empty() {
+        return vec![None];
+    }
+    let in_message = Some(format!("--grep={}", filter.text));
+    let in_author = Some(format!("--author={}", filter.text));
+    if filter.author.is_some() { vec![in_message] } else { vec![in_message, in_author] }
 }
 
 /// Through standard input, because there may be more than fit on a command line.

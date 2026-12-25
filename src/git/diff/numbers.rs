@@ -20,7 +20,7 @@ pub(super) fn number_lines(lines: &[DiffLine]) -> Vec<LineNumbers> {
             }
             LineKind::Context => LineNumbers { old: take(&mut next.old), new: take(&mut next.new) },
             LineKind::Removed => LineNumbers { old: take(&mut next.old), new: None },
-            LineKind::Added => LineNumbers { old: None, new: take(&mut next.new) },
+            LineKind::Added | LineKind::ConflictMarker => LineNumbers { old: None, new: take(&mut next.new) },
         })
         .collect()
 }

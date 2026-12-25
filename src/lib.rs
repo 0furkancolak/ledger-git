@@ -9,6 +9,7 @@ pub mod gui;
 pub mod process;
 pub mod relative_time;
 mod signals;
+pub mod syntax;
 pub mod terminal;
 mod text;
 pub mod ui;

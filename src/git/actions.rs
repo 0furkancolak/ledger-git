@@ -108,7 +108,7 @@ impl Repository {
     }
 
     /// The current commit, or `None` in a repository without commits.
-    fn head(&self, cancel: &CancelToken) -> Result<Option<String>, GitError> {
+    pub(super) fn head(&self, cancel: &CancelToken) -> Result<Option<String>, GitError> {
         let mut command = self.reading_command();
         command.args(["status", "--porcelain=v2", "-z", "--branch"]);
         command.args(["--untracked-files=no", "--ignore-submodules=all"]);

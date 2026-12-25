@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use super::branches::Refs;
+use super::stash::Stash;
 use super::status::WorkingTree;
 use super::{GitError, Repository, status};
 use crate::process::CancelToken;
@@ -12,6 +13,7 @@ use crate::process::CancelToken;
 pub struct Snapshot {
     pub tree: WorkingTree,
     pub refs: Refs,
+    pub stashes: Vec<Stash>,
     /// What `git status` printed. It contains the ids of staged contents, so it also differs
     /// when a file was staged again without a change of its state.
     listing: Vec<u8>,
@@ -32,8 +34,9 @@ impl Repository {
         let mut tree = status::parse(&listing)?;
         tree.prepared_message = self.prepared_message(cancel)?;
         let refs = self.refs(cancel)?;
+        let stashes = self.stashes(cancel)?;
         let watched_file = watched_file.map(|path| self.stamp(path));
-        Ok(Snapshot { tree, refs, listing, watched_file })
+        Ok(Snapshot { tree, refs, stashes, listing, watched_file })
     }
 
     fn stamp(&self, path: &Path) -> FileStamp {
