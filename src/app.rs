@@ -11,6 +11,7 @@ use std::path::Path;
 use crate::git::actions::CommitOutcome;
 use crate::git::branches::Branch;
 use crate::git::diff::{Comparison, Diff, Hunk};
+use crate::git::filter::Filter;
 use crate::git::history::Commit;
 use crate::git::snapshot::Snapshot;
 use crate::git::{ChangeKind, FileChange, GitError, Repository};
@@ -37,7 +38,7 @@ use reports::{Report, Reports};
 use subject::{Details, Subject};
 
 /// The notice after something did not work, next to the explanation.
-pub const FAILED: &str = "Failed";
+const FAILED: &str = "Failed";
 const KEY_IGNORED: &str = "Key ignored, the previous action was still running";
 const HUNK_KEY_IGNORED: &str = "Key ignored, the diff was still being read";
 const WAIT_FOR_ACTION: &str = "An action is running; press Esc to cancel it";
@@ -63,6 +64,12 @@ pub enum Dialog {
         explanation: String,
         scroll: Scroll,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoticeKind {
+    News,
+    Problem,
 }
 
 /// Which branches the history starts from.
@@ -92,6 +99,9 @@ pub struct App {
     pub message: MessageEditor,
     pub search_input: MessageEditor,
     pub notice: String,
+    pub notice_kind: NoticeKind,
+    /// Counts the notices, because the same text may be news again.
+    pub notice_number: usize,
     /// Shown instead of the selected history row.
     visited: Option<Subject>,
     pub reports: Reports,
@@ -129,6 +139,8 @@ impl App {
             message: MessageEditor::default(),
             search_input: MessageEditor::default(),
             notice: String::new(),
+            notice_kind: NoticeKind::News,
+            notice_number: 0,
             visited: None,
             reports: Reports::new(),
             commit_message: None,
@@ -336,9 +348,9 @@ impl App {
         if is_routine(job) || self.is_writing() {
             // Nobody asked for this right now, so it must not interrupt anything. Actions cannot
             // run while something is being written.
-            self.notice = error.to_string();
+            self.show_notice(&error.to_string(), NoticeKind::Problem);
         } else {
-            self.notify(FAILED);
+            self.show_notice(FAILED, NoticeKind::Problem);
             // Hooks usually explain themselves in their last lines.
             self.dialog = Dialog::Error { explanation: error.to_string(), scroll: Scroll::at_end() };
         }
@@ -394,11 +406,24 @@ impl App {
     fn show_files(&mut self, entries: Vec<FileEntry>) {
         let previous = self.files.selected().cloned();
         self.files.replace(entries, self.file_order);
+        if previous.is_none() {
+            self.select_searched_file();
+        }
         if self.files.selected() == previous.as_ref() {
             // The file may have been edited; its old diff stays until the new one is read.
             self.outdated.diff = true;
         } else {
             self.reset_diff();
+        }
+    }
+
+    /// In the history of a file, only that file of a commit is of interest.
+    fn select_searched_file(&mut self) {
+        let filter = self.query.as_deref().and_then(|query| Filter::parse(query).ok());
+        let Some(path) = filter.and_then(|filter| filter.path) else { return };
+        let entries = &self.files.entries;
+        if let Some(position) = entries.iter().position(|entry| entry.change.path.starts_with(&path)) {
+            self.files.cursor.select(position, entries.len());
         }
     }
 
@@ -443,8 +468,14 @@ impl App {
         }
     }
 
-    fn notify(&mut self, notice: &str) {
+    pub fn notify(&mut self, notice: &str) {
+        self.show_notice(notice, NoticeKind::News);
+    }
+
+    fn show_notice(&mut self, notice: &str, kind: NoticeKind) {
         notice.clone_into(&mut self.notice);
+        self.notice_kind = kind;
+        self.notice_number += 1;
     }
 }
 
@@ -512,6 +543,14 @@ impl App {
         if query != self.query {
             self.query = query;
             self.restart_history();
+        }
+        // The commit that is open may be one of those found.
+        let previous = self.files.selected().cloned();
+        if self.subject() != Subject::WorkingTree {
+            self.select_searched_file();
+        }
+        if self.files.selected() != previous.as_ref() {
+            self.reset_diff();
         }
     }
 

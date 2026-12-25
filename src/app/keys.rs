@@ -54,7 +54,7 @@ impl App {
         }
         match key.code {
             KeyCode::Char('q') if self.is_acting() => {
-                self.notice = WAIT_FOR_ACTION.to_owned();
+                self.notify(WAIT_FOR_ACTION);
             }
             KeyCode::Char('q') => self.should_quit = true,
             KeyCode::Esc if !self.is_busy() && self.query().is_some() => self.search(""),
@@ -125,12 +125,12 @@ impl App {
 
     fn open_commit_dialog(&mut self) {
         if self.is_acting() {
-            self.notice = WAIT_FOR_ACTION.to_owned();
+            self.notify(WAIT_FOR_ACTION);
         } else if self.can_commit() {
             self.suggest_message();
             self.dialog = Dialog::CommitMessage;
         } else {
-            self.notice = "Nothing is staged".to_owned();
+            self.notify("Nothing is staged");
         }
     }
 

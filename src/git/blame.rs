@@ -5,6 +5,7 @@ use std::path::Path;
 
 use super::{GitError, Repository, read_list};
 use crate::process::CancelToken;
+use crate::syntax::{self, Highlighter, Span};
 use crate::text;
 
 #[cfg(test)]
@@ -34,6 +35,8 @@ pub struct BlameLine {
     pub origin: usize,
     /// Safe to print.
     pub text: String,
+    /// The colours of the text. Empty for a language that is not known.
+    pub syntax: Vec<Span>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,7 +56,14 @@ impl Repository {
         let mut command = self.reading_command();
         command.args(["blame", "--porcelain", "--no-textconv", "--encoding=UTF-8"]).args(revision);
         command.arg("--").arg(path);
-        parse(&read_list(&mut command, cancel)?)
+        let mut blame = parse(&read_list(&mut command, cancel)?)?;
+        if let Some(language) = syntax::language_of(path) {
+            let mut highlighter = Highlighter::new(language);
+            for line in &mut blame.lines {
+                line.syntax = highlighter.highlight(&line.text);
+            }
+        }
+        Ok(blame)
     }
 }
 
@@ -67,7 +77,7 @@ fn parse(output: &[u8]) -> Result<Blame, GitError> {
         let line = line.strip_suffix(b"\n").unwrap_or(line);
         if let Some(content) = line.strip_prefix(b"\t") {
             let origin = current.take().ok_or(MALFORMED)?;
-            blame.lines.push(BlameLine { origin, text: text::printable_line(content) });
+            blame.lines.push(BlameLine { origin, text: text::printable_line(content), syntax: Vec::new() });
             continue;
         }
         let header = String::from_utf8_lossy(line);
