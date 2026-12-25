@@ -2,7 +2,9 @@
 
 Terminalde ya da kendi penceresinde çalışan küçük bir git istemcisi. Commit geçmişini, değişen dosyaları ve renkli farkı tek ekranda gösterir. Dosyaları bütünüyle veya parça parça stage ve unstage edebilir, mesaj yazıp commit atabilir, commit'lerde arama yapabilir ve var olan bir dala geçebilirsiniz.
 
-![Pencere: dal listesi, dal grafikli geçmiş, değişen dosyalar ve renkli fark](docs/ekran.png)
+![Pencere, açık tema: dallar, stage edilmiş ve edilmemiş dosyalar, renkli fark, commit mesajı](docs/ekran.png)
+
+![Pencere, koyu tema: dal grafikli geçmiş ve seçili commit](docs/ekran-koyu.png)
 
 Programda push, reset, rebase, değişiklik silme ve zorla dal geçişi yoktur. Çalışma dizinindeki dosyalarınızı yalnızca dal geçişi değiştirir. Git, kaydedilmemiş bir değişikliğin üzerine yazacak geçişi reddeder. Kendi kurduğunuz hook'lar da dosyalarınızı değiştirebilir.
 
@@ -70,9 +72,12 @@ Dosyalar yola göre sıralıdır. Stage veya unstage edilen dosya yerinde kalır
 
 Pencerede aynı tuşlar geçerlidir, her işi fareyle de yapabilirsiniz. Farkları:
 
-- Geçmiş bütün dallarla ve dal grafiğiyle açılır. Seçili commit'in mesajı dosyaların üstünde durur.
-- Commit mesajı, "Uncommitted changes" satırı seçiliyken dosyaların altında duran çok satırlı bir alandır. `Ctrl+S` veya `Ctrl+Enter` commit atar, alan görünmüyorken atmaz.
-- Parçaların başında "Stage" veya "Unstage" düğmesi, yerel dalların üzerine gelince "Switch" düğmesi çıkar.
+- İki sayfası vardır, `1` ve `2` tuşlarıyla da geçebilirsiniz. "Changes" sayfasında dosyalar, fark ve commit mesajı, "History" sayfasında dal grafikli commit listesi ile seçili commit'in mesajı, dosyaları ve farkı durur.
+- Dosyalar "Not staged" ve "Staged" diye gruplanır. Bir dosyayı stage edince seçim aynı gruptaki sonraki dosyaya geçer, böylece art arda `Boşluk` ile hepsini stage edebilirsiniz.
+- Commit mesajı çok satırlı bir alandır. `Ctrl+S` veya `Ctrl+Enter` commit atar, "History" sayfasındayken atmaz.
+- Geçmiş bütün dallarla açılır. "All" ve "Current" düğmeleri `a` tuşunun işini görür.
+- Dar pencerede kenar çubuğu gizlenir, sayfalar araç çubuğuna, commit ayrıntıları listenin altına iner.
+- Parçaların başında "Stage hunk" veya "Unstage hunk" düğmesi, yerel dalların üzerine gelince "Switch" düğmesi çıkar.
 - `Ctrl+F` aramaya götürür. `Ctrl+Q`, `Ctrl+W` ve pencereyi kapatmak programdan çıkar, süren git işlemini durdurur. macOS'ta bu kısayollarda `Ctrl` yerine `⌘` kullanılır. `Ctrl+C` pencerede çıkış yapmaz.
 - Açık veya koyu tema sisteme uyar, sağ üstteki düğmeyle değiştirebilirsiniz.
 
@@ -102,6 +107,8 @@ Pencerede aynı tuşlar geçerlidir, her işi fareyle de yapabilirsiniz. Farklar
 | `src/gui.rs`, `src/gui/` | Pencere (GPUI, yalnızca `gui` özelliğiyle) |
 | `src/terminal.rs` | Terminalin açılıp kapanması, olay döngüsü |
 
+Penceredeki simgeler [Lucide](https://lucide.dev) projesindendir ve programa gömülüdür. Lisansı `assets/icons/LICENSE` dosyasındadır.
+
 Denetimler:
 
 ```sh
@@ -122,6 +129,7 @@ cargo test --locked --features gui
 - Stash, amend, fetch ve çakışma çözme ekranı yoktur.
 - Arama mesaj ve yazar için ayrı ayrı en yeni 1000 eşleşmeyi gösterir, dosya içeriğinde aramaz. Arama sonuçlarında dal grafiği çizilmez.
 - Dal grafiği yalnızca pencerede çizilir ve en çok 12 şerit gösterir. Tarihi ebeveyninden eski olan bir commit'in ebeveyn çizgisi çizilmeyebilir.
+- Pencerenin ve terminal ekranının metinleri İngilizcedir.
 - Pencerede fark metni seçilip kopyalanamaz. Hata ve mesaj metninin en son 500 satırı gösterilir. Pencere en az 560x380 boyutundadır.
 - Bir dosyanın yerini aynı adlı bir dizin aldıysa index ikisini birden tutamaz. Önce silinen dosyayı, sonra dizindekileri stage etmeniz (geri alırken tersini yapmanız) gerekir. Yanlış sırada git'in hatası gösterilir ve hiçbir şey değişmez.
 - Sparse checkout kullanan bir repoda koninin dışındaki dosyalar da stage edilebilir. `git add` bunu reddeder.
