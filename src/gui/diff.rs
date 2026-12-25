@@ -1,164 +1,331 @@
-//! The diff of the selected file, with a button on every hunk that can be staged.
+//! The lines of a diff, in one or two columns, with colours for the language and for the words
+//! that changed.
+
+use std::ops::Range;
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, ListHorizontalSizingBehavior, MouseButton, div, px};
-use gpui_component::button::Button;
-use gpui_component::scroll::ScrollableElement;
+use gpui::{
+    AnyElement, Context, Div, HighlightStyle, MouseButton, MouseDownEvent, MouseMoveEvent, Stateful,
+    StyledText, combine_highlights, div, px,
+};
 use gpui_component::{ActiveTheme, Sizable};
 
-use super::components::{loading, placeholder, small_button};
-use super::icons;
+use super::components::{loading, small_button, small_text, tip};
+use super::icons::{self, icon};
 use super::rows::shortened;
+use super::selection::{LineSelection, Side};
 use super::theme::{Palette, SMALL_SIZE};
-use super::view::MainView;
+use super::view::{MainView, Width};
 use crate::app::Panel;
-use crate::git::diff::{Comparison, Diff, DiffLine, LineKind, LineNumbers};
+use crate::git::ChangeKind;
+use crate::git::diff::{Comparison, Diff, DiffLine, LineKind, changed_parts};
+use crate::syntax::Span;
 
-pub const DIFF_ROW: f32 = 22.0;
-const NUMBER_WIDTH: f32 = 44.0;
+const LINE_HEIGHT: f32 = 20.0;
+const HUNK_ROW: f32 = 32.0;
+const NUMBER_WIDTH: f32 = 40.0;
 const MARKER_WIDTH: f32 = 20.0;
+const WAITING_HEIGHT: f32 = 96.0;
 
 impl MainView {
-    pub fn render_diff(&self, cx: &Context<Self>) -> Div {
+    /// The base of everything inside an opened file.
+    fn in_file(&self, cx: &Context<Self>) -> Div {
         let palette = Palette::of(cx);
-        let selected = self.app.files.selected();
-        let content = match &self.app.diff.content {
-            _ if selected.is_none() => {
-                placeholder(icons::FILE, "No file selected", "Select a file to see its changes.", &palette)
-                    .into_any_element()
-            }
-            None => loading("loading-diff", &palette),
-            Some(diff) => match diff.as_note() {
-                Some(note) => self.render_note(note, cx),
-                None => self.render_diff_lines(diff, cx),
-            },
-        };
-        self.panel(Panel::Diff, cx)
-            .children(selected.map(|entry| self.render_file_header(entry, cx)))
-            .child(content)
+        div().mx_4().border_x_1().border_color(palette.border).bg(palette.surface)
     }
 
-    fn render_note(&self, note: &str, cx: &Context<Self>) -> AnyElement {
-        let reload = Button::new("reload-diff").small().label("Reload").on_click(cx.listener(
-            |view, _, window, cx| {
-                view.app.reload();
-                view.after_input(window, cx);
-            },
-        ));
-        placeholder(icons::INFO, "Nothing to compare", shortened(note), &Palette::of(cx))
-            .child(div().pt_2().child(reload))
+    pub fn render_file_end(&self, cx: &Context<Self>) -> AnyElement {
+        let palette = Palette::of(cx);
+        div()
+            .px_4()
+            .pb_3()
+            .child(
+                div()
+                    .h(px(8.0))
+                    .border_1()
+                    .border_t_0()
+                    .border_color(palette.border)
+                    .bg(palette.surface)
+                    .rounded_b(px(6.0)),
+            )
             .into_any_element()
     }
 
-    fn render_diff_lines(&self, diff: &Diff, cx: &Context<Self>) -> AnyElement {
-        let start = diff.content_start;
-        let list = self
-            .diff_list
-            .list("diff", diff.lines.len() - start, cx, move |view, row, cx| {
-                view.render_diff_line(start + row, cx)
-            })
-            .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-            .with_width_from_item(Some(diff.longest_content_line.saturating_sub(start)));
-        self.diff_list
-            .scrollable(list)
-            .font_family(cx.theme().mono_font_family.clone())
-            .text_size(px(SMALL_SIZE))
-            .horizontal_scrollbar(&self.diff_list.scroll)
+    pub fn render_waiting(&self, cx: &Context<Self>) -> AnyElement {
+        self.in_file(cx)
+            .h(px(WAITING_HEIGHT))
+            .flex()
+            .child(loading("waiting", &Palette::of(cx)))
             .into_any_element()
     }
 
-    fn render_diff_line(&self, index: usize, cx: &Context<Self>) -> Option<AnyElement> {
-        let diff = self.app.diff.content.as_ref()?;
-        let line = diff.lines.get(index)?;
-        let numbers = diff.numbers.get(index).copied().unwrap_or_default();
-        let hunk = diff.hunk_at(index);
+    pub fn render_no_files(&self, cx: &Context<Self>) -> AnyElement {
+        let text = small_text("No files differ.", &Palette::of(cx));
+        div().px(px(24.0)).py_3().child(text).into_any_element()
+    }
+
+    pub fn render_note(&self, cx: &Context<Self>) -> AnyElement {
         let palette = Palette::of(cx);
-        let is_selected = hunk.is_some() && hunk == self.app.diff.selected_hunk();
-        let selection_mark = match (is_selected, self.app.focus == Panel::Diff) {
-            (true, true) => palette.accent,
-            (true, false) => palette.border,
-            (false, _) => cx.theme().transparent,
-        };
-        let element = div()
-            .id(index)
-            .h(px(DIFF_ROW))
-            .min_w_full()
+        let note = self.app.diff.content.as_ref().and_then(Diff::as_note).unwrap_or_default();
+        self.in_file(cx)
+            .px_4()
+            .py_3()
             .flex()
             .items_center()
-            .pr_4()
-            .whitespace_nowrap()
-            .border_l_2()
-            .border_color(selection_mark)
-            .when_some(palette.of_line(line.kind).background, |line, background| line.bg(background))
+            .gap_2()
+            .child(icon(icons::INFO, 14.0, palette.secondary))
+            .child(small_text(shortened(note), &palette))
+            .into_any_element()
+    }
+
+    /// A line that has the whole width.
+    pub fn render_line(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+        let Some((diff, line)) = self.diff_line(index) else { return div().into_any_element() };
+        if line.kind == LineKind::Hunk {
+            return self.render_hunk_title(diff, index, line, cx);
+        }
+        let palette = Palette::of(cx);
+        let numbers = diff.numbers.get(index).copied().unwrap_or_default();
+        let is_wide = self.width == Width::Wide;
+        self.in_file(cx)
+            .child(
+                self.selectable(("line", index), index, Side::Both, cx)
+                    .children(is_wide.then(|| number(numbers.old, &palette)))
+                    .child(number(numbers.new.or(numbers.old), &palette))
+                    .child(self.render_marker(index, line, cx))
+                    .child(self.render_text(diff, index, line, cx)),
+            )
+            .into_any_element()
+    }
+
+    /// The old line on the left, and what it became on the right.
+    pub fn render_pair(&self, old: Option<usize>, new: Option<usize>, cx: &Context<Self>) -> AnyElement {
+        let border = Palette::of(cx).border;
+        self.in_file(cx)
+            .flex()
+            .child(self.render_side(old, Side::Old, cx).border_r_1().border_color(border))
+            .child(self.render_side(new, Side::New, cx))
+            .into_any_element()
+    }
+
+    fn render_side(&self, index: Option<usize>, side: Side, cx: &Context<Self>) -> Stateful<Div> {
+        let palette = Palette::of(cx);
+        let half = |half: Stateful<Div>| half.flex_1().w_0().min_w_0();
+        let Some((index, (diff, line))) = index.and_then(|index| Some((index, self.diff_line(index)?)))
+        else {
+            return half(div().id("no-line").bg(palette.ground.opacity(0.6)));
+        };
+        let numbers = diff.numbers.get(index).copied().unwrap_or_default();
+        let (id, own_number) = match side {
+            Side::Old => ("old", numbers.old),
+            Side::New | Side::Both => ("new", numbers.new),
+        };
+        half(self.selectable((id, index), index, side, cx))
+            .child(number(own_number, &palette))
+            .child(self.render_marker(index, line, cx))
+            .child(self.render_text(diff, index, line, cx))
+    }
+
+    fn diff_line(&self, index: usize) -> Option<(&Diff, &DiffLine)> {
+        let diff = self.app.diff.content.as_ref()?;
+        Some((diff, diff.lines.get(index)?))
+    }
+
+    /// Lines are marked by clicking or dragging over them.
+    fn selectable(
+        &self,
+        id: (&'static str, usize),
+        index: usize,
+        side: Side,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
+        let palette = Palette::of(cx);
+        let kind = self.diff_line(index).map_or(LineKind::Context, |(_, line)| line.kind);
+        let is_marked = self.selection.as_ref().is_some_and(|selection| selection.contains(index, side));
+        let background = match is_marked {
+            true => Some(palette.accent.opacity(0.24)),
+            false => palette.of_line(kind).background,
+        };
+        div()
+            .id(id)
+            .min_h(px(LINE_HEIGHT))
+            .flex()
+            .items_start()
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(px(SMALL_SIZE))
+            .line_height(px(LINE_HEIGHT))
+            .when_some(background, |line, background| line.bg(background))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, _, window, cx| {
+                cx.listener(move |view, event: &MouseDownEvent, window, cx| {
+                    view.start_selection(index, side, event.modifiers.shift);
                     view.focus_panel(Panel::Diff, window, cx);
-                    if let Some(hunk) = hunk {
-                        view.app.diff.select_hunk(hunk);
-                    }
-                    view.after_input(window, cx);
+                    cx.notify();
                 }),
-            );
-        let element = match (line.kind, hunk) {
-            (LineKind::Hunk, Some(hunk)) => element
-                .gap_2()
-                .pl_2()
-                .children(self.render_hunk_button(hunk, cx))
-                .child(div().text_color(palette.secondary).child(shortened(&line.text))),
-            _ => element.children(line_cells(line, numbers, &palette)),
-        };
-        Some(element.into_any_element())
+            )
+            .on_mouse_move(cx.listener(move |view, event: &MouseMoveEvent, _, cx| {
+                if event.pressed_button != Some(MouseButton::Left) {
+                    view.is_selecting = false;
+                } else if let Some(selection) = view.selection.as_mut().filter(|_| view.is_selecting) {
+                    selection.extend_to(index);
+                    cx.notify();
+                }
+            }))
     }
 
-    fn render_hunk_button(&self, hunk: usize, cx: &Context<Self>) -> Option<Button> {
-        let label = match self.app.selected_comparison()? {
-            Comparison::IndexToWorkTree => "Stage hunk",
-            Comparison::HeadToIndex => "Unstage hunk",
-            Comparison::Commit { .. } => return None,
-        };
-        let button = small_button(("hunk", hunk), label).xsmall().font_family(cx.theme().font_family.clone());
-        Some(button.on_click(cx.listener(move |view, _, window, cx| {
-            view.app.diff.select_hunk(hunk);
-            view.app.toggle_hunk();
-            view.after_input(window, cx);
-        })))
+    fn start_selection(&mut self, index: usize, side: Side, extends: bool) {
+        if let Some(hunk) = self.app.diff.content.as_ref().and_then(|diff| diff.hunk_at(index)) {
+            self.app.diff.select_hunk(hunk);
+        }
+        let only_this_line = Some(LineSelection::starting_at(index, side));
+        match &mut self.selection {
+            Some(selection) if extends && selection.side == side => selection.extend_to(index),
+            // A second click takes the mark away.
+            selection if *selection == only_this_line => *selection = None,
+            selection => *selection = only_this_line,
+        }
+        self.is_selecting = true;
     }
-}
 
-/// Both line numbers, the marker, and the text.
-fn line_cells(line: &DiffLine, numbers: LineNumbers, palette: &Palette) -> [Div; 4] {
-    let (marker, text) = split_marker(line);
-    let number = |number: Option<usize>| {
-        div()
-            .flex_none()
-            .w(px(NUMBER_WIDTH))
-            .pr_2()
-            .text_right()
-            .text_color(palette.secondary.opacity(0.8))
-            .child(number.map(|number| number.to_string()).unwrap_or_default())
-    };
-    let is_content = !matches!(line.kind, LineKind::Header | LineKind::Note);
-    [
-        number(numbers.old),
-        number(numbers.new),
-        div()
+    /// The marker of an uncommitted change is a button that stages or unstages this line.
+    fn render_marker(&self, index: usize, line: &DiffLine, cx: &Context<Self>) -> Stateful<Div> {
+        let palette = Palette::of(cx);
+        let marker = match line.kind {
+            LineKind::Added => "+",
+            LineKind::Removed => "-",
+            _ => "",
+        };
+        let cell = div()
+            .id(("marker", index))
             .flex_none()
             .w(px(MARKER_WIDTH))
             .text_center()
             .text_color(palette.of_line(line.kind).marker)
-            .child(marker),
-        div().text_color(if is_content { palette.text } else { palette.secondary }).child(shortened(text)),
-    ]
+            .child(marker);
+        let explanation = match self.selected_divisible_comparison() {
+            Some(Comparison::IndexToWorkTree) if !marker.is_empty() => "Stage this line",
+            Some(Comparison::HeadToIndex) if !marker.is_empty() => "Unstage this line",
+            _ => return cell,
+        };
+        let hover = palette.accent.opacity(0.4);
+        cell.cursor_pointer()
+            .hover(move |style| style.bg(hover))
+            .tooltip(tip(explanation))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.app.toggle_lines(&[index]);
+                view.after_input(window, cx);
+            }))
+    }
+
+    /// Whether single lines of the selected file can be staged or unstaged.
+    pub fn selected_divisible_comparison(&self) -> Option<&Comparison> {
+        let entry = self.app.files.selected()?;
+        let is_divisible =
+            matches!(entry.change.kind, ChangeKind::Modified | ChangeKind::Renamed | ChangeKind::Copied);
+        let is_uncommitted =
+            matches!(entry.comparison, Comparison::IndexToWorkTree | Comparison::HeadToIndex);
+        (is_divisible && is_uncommitted).then_some(&entry.comparison)
+    }
+
+    fn render_text(&self, diff: &Diff, index: usize, line: &DiffLine, cx: &Context<Self>) -> Div {
+        let palette = Palette::of(cx);
+        let is_code = !matches!(line.kind, LineKind::Header | LineKind::Note);
+        let spans = diff.syntax.get(index).map(Vec::as_slice).unwrap_or_default();
+        let changed = HighlightStyle {
+            background_color: Some(palette.of_changed_words(line.kind)),
+            ..HighlightStyle::default()
+        };
+        let words = changed_words(diff, index).into_iter().map(|range| (range, changed)).collect();
+        div()
+            .flex_1()
+            .min_w_0()
+            .pr_3()
+            .text_color(if is_code { palette.text } else { palette.secondary })
+            .child(code(line.content(), spans, words, &palette))
+    }
+
+    fn render_hunk_title(
+        &self,
+        diff: &Diff,
+        index: usize,
+        line: &DiffLine,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let palette = Palette::of(cx);
+        let hunk = diff.hunk_at(index);
+        let is_selected = hunk.is_some() && hunk == self.app.diff.selected_hunk();
+        let has_keyboard = self.app.focus == Panel::Diff;
+        let color = if is_selected && has_keyboard { palette.accent } else { palette.border };
+        self.in_file(cx)
+            .h(px(HUNK_ROW))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .border_y_1()
+            .bg(palette.ground)
+            .child(div().w(px(3.0)).h(px(14.0)).rounded(px(2.0)).bg(color))
+            .child(
+                small_text(shortened(&line.text), &palette)
+                    .flex_1()
+                    .font_family(cx.theme().mono_font_family.clone()),
+            )
+            .children(hunk.and_then(|hunk| self.render_hunk_button(hunk, cx)))
+            .into_any_element()
+    }
+
+    fn render_hunk_button(&self, hunk: usize, cx: &Context<Self>) -> Option<AnyElement> {
+        let label = match self.app.selected_comparison()? {
+            Comparison::IndexToWorkTree => "Stage hunk",
+            Comparison::HeadToIndex => "Unstage hunk",
+            Comparison::Commit { .. } | Comparison::Between { .. } => return None,
+        };
+        let button =
+            small_button(("hunk", hunk), label).xsmall().on_click(cx.listener(move |view, _, window, cx| {
+                view.app.diff.select_hunk(hunk);
+                view.app.toggle_hunk();
+                view.after_input(window, cx);
+            }));
+        Some(button.into_any_element())
+    }
 }
 
-/// The marker gets a column of its own. The second marker of a conflict stays in the text.
-fn split_marker(line: &DiffLine) -> (&'static str, &str) {
-    let (marker, prefix) = match line.kind {
-        LineKind::Added => ("+", '+'),
-        LineKind::Removed => ("-", '-'),
-        LineKind::Context => ("", ' '),
-        LineKind::Hunk | LineKind::Header | LineKind::Note => return ("", &line.text),
+/// Text in the colours of its language. `marks` are drawn on top of them.
+pub fn code(
+    text: &str,
+    spans: &[Span],
+    marks: Vec<(Range<usize>, HighlightStyle)>,
+    palette: &Palette,
+) -> StyledText {
+    let shown = shortened(text);
+    // What was cut off has no colours either.
+    let is_shown = |range: &Range<usize>| {
+        text.get(range.clone()).is_some_and(|part| shown.get(range.clone()) == Some(part))
     };
-    (marker, line.text.strip_prefix(prefix).unwrap_or(&line.text))
+    let tokens = spans.iter().filter(|span| is_shown(&span.range));
+    let colors = tokens.map(|span| (span.range.clone(), HighlightStyle::color(palette.of_token(span.token))));
+    let marks = marks.into_iter().filter(|(range, _)| is_shown(range));
+    let highlights: Vec<_> = combine_highlights(colors, marks).collect();
+    StyledText::new(shown).with_highlights(highlights)
+}
+
+/// What differs from the line on the other side.
+fn changed_words(diff: &Diff, index: usize) -> Vec<Range<usize>> {
+    let Some(other) = diff.counterparts.get(index).copied().flatten() else { return Vec::new() };
+    let (line, other_line) = (&diff.lines[index], &diff.lines[other]);
+    match line.kind {
+        LineKind::Removed => changed_parts(line.content(), other_line.content()).0,
+        _ => changed_parts(other_line.content(), line.content()).1,
+    }
+}
+
+fn number(number: Option<usize>, palette: &Palette) -> Div {
+    div()
+        .flex_none()
+        .w(px(NUMBER_WIDTH))
+        .pr_2()
+        .text_right()
+        .text_color(palette.secondary.opacity(0.7))
+        .child(number.map(|number| number.to_string()).unwrap_or_default())
 }

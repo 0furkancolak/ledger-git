@@ -31,13 +31,6 @@ impl GroupedRows {
         self.first_count + self.second_count + 2
     }
 
-    pub fn item_count(&self, group: Group) -> usize {
-        match group {
-            Group::First => self.first_count,
-            Group::Second => self.second_count,
-        }
-    }
-
     pub fn row_at(&self, row: usize) -> Option<GroupedRow> {
         let second_title = self.first_count + 1;
         match row {
@@ -47,9 +40,5 @@ impl GroupedRows {
             _ if row < self.row_count() => Some(GroupedRow::Item(row - 2)),
             _ => None,
         }
-    }
-
-    pub fn row_of(&self, item: usize) -> usize {
-        if item < self.first_count { item + 1 } else { item + 2 }
     }
 }

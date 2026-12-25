@@ -1,4 +1,4 @@
-//! Boxes drawn over the window: errors, the keys, a whole commit message, and the branch choice.
+//! Boxes drawn over the window: errors, the keys, and a whole commit message.
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, MouseButton, SharedString, div, px, relative};
@@ -30,18 +30,19 @@ const SHORTCUTS: [ShortcutGroup; 3] = [
     ShortcutGroup {
         title: "Move around",
         shortcuts: &[
-            Shortcut(&["1", "2"], "Changes, history"),
-            Shortcut(&["Tab", "Shift+Tab"], "Next or previous panel"),
+            Shortcut(&["^K"], "Every command, branch and tag"),
+            Shortcut(&["1", "2", "3", "4"], "Draft, timeline, stashes, statistics"),
+            Shortcut(&["Enter"], "Open or close the commit or file"),
+            Shortcut(&["Tab", "Shift+Tab"], "From the commits to the files, to the diff, and back"),
             Shortcut(&["↑", "↓"], "Select a row, or scroll the diff"),
             Shortcut(&["PgUp", "PgDn", "G"], "Page up, page down, to the end"),
-            Shortcut(&["←", "→"], "Scroll the diff sideways"),
-            Shortcut(&["B"], "Switch to another branch"),
+            Shortcut(&["Esc"], "One step back, or cancel the running work"),
         ],
     },
     ShortcutGroup {
         title: "Commit",
         shortcuts: &[
-            Shortcut(&["Space"], "Stage or unstage the file, or the hunk in the diff"),
+            Shortcut(&["Space"], "Stage or unstage the file, hunk or marked lines"),
             Shortcut(&["S", "U"], "Only stage, only unstage"),
             Shortcut(&["N", "P"], "Next or previous hunk"),
             Shortcut(&["C"], "Write a commit message"),
@@ -51,11 +52,15 @@ const SHORTCUTS: [ShortcutGroup; 3] = [
     ShortcutGroup {
         title: "Look up",
         shortcuts: &[
-            Shortcut(&["/", "^F"], "Search by message, author or commit id"),
+            Shortcut(&["/", "^F"], "Search commits, with filters"),
+            Shortcut(&["Shift+Click"], "Compare the selected commit with this one"),
+            Shortcut(&["^C"], "Copy the marked lines of the diff"),
+            Shortcut(&["B"], "Switch to another branch"),
+            Shortcut(&["F"], "Fetch from the remotes"),
             Shortcut(&["A"], "Commits of all branches, or only of the current one"),
+            Shortcut(&["V", "T"], "One or two diff columns, light or dark"),
             Shortcut(&["M"], "Show the whole commit message"),
             Shortcut(&["R"], "Read everything again"),
-            Shortcut(&["Esc"], "Cancel the running work, or leave the search"),
             Shortcut(&["^Q", "^W"], "Quit"),
         ],
     },
@@ -65,12 +70,8 @@ impl MainView {
     pub fn render_overlay(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let palette = Palette::of(cx);
         let (path, color, title, content) = match &self.app.dialog {
-            // The window has a permanent place for these.
-            Dialog::None | Dialog::CommitMessage | Dialog::Search => return None,
-            Dialog::Branches(cursor) => {
-                let choice = self.render_branch_choice(*cursor, cx);
-                (icons::BRANCH, palette.secondary, "Switch to a branch", choice)
-            }
+            // The window has other places for these.
+            Dialog::None | Dialog::CommitMessage | Dialog::Search | Dialog::Branches(_) => return None,
             Dialog::CommitDetails(_) => {
                 let message = self.app.commit_message.as_deref().unwrap_or("Loading…");
                 let text = self.scrollable_text().children(text_lines(message)).into_any_element();

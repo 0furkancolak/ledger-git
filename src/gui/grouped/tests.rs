@@ -14,9 +14,9 @@ fn every_group_has_a_title_even_an_empty_one() {
 }
 
 #[test]
-fn items_are_found_again() {
-    let grouped = GroupedRows::new(3, 2);
+fn every_item_is_found_exactly_once() {
+    let rows = rows(GroupedRows::new(3, 2));
     for item in 0..5 {
-        assert_eq!(grouped.row_at(grouped.row_of(item)), Some(GroupedRow::Item(item)));
+        assert_eq!(rows.iter().filter(|row| **row == GroupedRow::Item(item)).count(), 1);
     }
 }

@@ -14,24 +14,33 @@ use crate::app::{App, Scope};
 use crate::git::Repository;
 use crate::signals;
 
-mod branches;
-mod commit_details;
-mod commit_editor;
+mod blame;
+mod calendar;
+mod commands;
 mod components;
+mod details;
 mod diff;
 mod display;
+mod draft;
 mod files;
 mod graph;
 mod grouped;
-mod history;
 mod icons;
+mod input;
 mod keys;
 mod layout;
 mod overlay;
+mod palette;
+mod palette_view;
+mod people;
 mod ref_labels;
 mod rows;
-mod sidebar;
+mod selection;
+mod sheet;
+mod stashes;
+mod statistics;
 mod theme;
+mod timeline;
 mod view;
 
 use view::MainView;
@@ -109,6 +118,12 @@ fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("escape", keys::Leave, context),
         KeyBinding::new(shortcut("cmd-s", "ctrl-s"), keys::Commit, context),
         KeyBinding::new(shortcut("cmd-f", "ctrl-f"), keys::Search, context),
+        KeyBinding::new(shortcut("cmd-k", "ctrl-k"), keys::Commands, context),
+        // An input field uses this key itself.
+        KeyBinding::new(shortcut("cmd-c", "ctrl-c"), keys::Copy, Some("Ledger && !Input")),
+        KeyBinding::new("up", keys::PreviousEntry, Some(keys::PALETTE_INPUT)),
+        KeyBinding::new("down", keys::NextEntry, Some(keys::PALETTE_INPUT)),
+        KeyBinding::new("escape", keys::Leave, Some(keys::PALETTE_INPUT)),
     ]
 }
 

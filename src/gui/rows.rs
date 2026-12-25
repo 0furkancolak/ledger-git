@@ -4,15 +4,15 @@ use std::ops::Range;
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, Context, Div, ScrollStrategy, SharedString, Stateful, UniformList, UniformListScrollHandle,
-    div, point, px, uniform_list,
+    AnyElement, Context, Div, SharedString, Stateful, UniformList, UniformListScrollHandle, div, point, px,
+    uniform_list,
 };
 use gpui_component::scroll::ScrollableElement;
 
 use super::theme::{BUTTON_RADIUS, Palette};
 use super::view::MainView;
 
-/// The height of a file or branch.
+/// The height of a file.
 pub const LIST_ROW: f32 = 32.0;
 /// Laying out one enormous line would hold up the whole window.
 const LONGEST_TEXT: usize = 2000;
@@ -20,37 +20,20 @@ const LONGEST_TEXT: usize = 2000;
 /// The scroll position of a list.
 pub struct RowList {
     pub scroll: UniformListScrollHandle,
-    row_height: f32,
-}
-
-/// The rows that are on the screen, as far as the last frame knows.
-pub struct Visible {
-    pub first: usize,
-    pub count: usize,
 }
 
 impl RowList {
-    pub fn new(row_height: f32) -> Self {
-        Self { scroll: UniformListScrollHandle::new(), row_height }
+    pub fn new() -> Self {
+        Self { scroll: UniformListScrollHandle::new() }
     }
 
-    pub fn visible(&self) -> Visible {
+    /// Moves by pixels, down for a positive distance.
+    pub fn scroll_by(&self, distance: f32) {
         let state = self.scroll.0.borrow();
-        let rows = |pixels: gpui::Pixels| (f32::from(pixels) / self.row_height).max(0.0);
-        Visible {
-            first: rows(-state.base_handle.offset().y).round() as usize,
-            count: rows(state.base_handle.bounds().size.height) as usize,
-        }
-    }
-
-    /// Moves only as far as needed to show the row.
-    pub fn reveal(&self, row: usize) {
-        let visible = self.visible();
-        if row < visible.first {
-            self.scroll.scroll_to_item_strict(row, ScrollStrategy::Top);
-        } else if row >= visible.first + visible.count {
-            self.scroll.scroll_to_item_strict(row, ScrollStrategy::Bottom);
-        }
+        let offset = state.base_handle.offset();
+        let furthest = -state.base_handle.max_offset().y;
+        let y = (offset.y - px(distance)).max(furthest).min(px(0.0));
+        state.base_handle.set_offset(point(offset.x, y));
     }
 
     pub fn scroll_to_start(&self) {
@@ -98,8 +81,8 @@ pub fn row(id: impl Into<gpui::ElementId>, highlight: Highlight, palette: &Palet
         })
 }
 
-pub fn in_list(row: Stateful<Div>) -> AnyElement {
-    div().w_full().h(px(LIST_ROW)).px_2().py(px(1.0)).child(row).into_any_element()
+pub fn in_list(row: Stateful<Div>, height: f32) -> AnyElement {
+    div().w_full().h(px(height)).px_2().py(px(1.0)).child(row).into_any_element()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

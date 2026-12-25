@@ -5,17 +5,16 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    Animation, AnimationExt, AnyElement, AnyView, App, Div, FontWeight, Hsla, SharedString, Stateful, Window,
-    div, px, radians,
+    Animation, AnimationExt, AnyElement, AnyView, App, Div, FontWeight, Hsla, SharedString, Window, div, px,
+    radians,
 };
 use gpui_component::Sizable;
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::tooltip::Tooltip;
 
 use super::icons::{self, icon};
-use super::theme::{BUTTON_RADIUS, Palette, SECTION_SIZE, SMALL_SIZE};
+use super::theme::{Palette, SECTION_SIZE, SMALL_SIZE, serif_font};
 
-const PANEL_HEADER_HEIGHT: f32 = 44.0;
 const BADGE_HEIGHT: f32 = 18.0;
 const TURN: Duration = Duration::from_millis(1000);
 /// Most git commands are done before anything shows, so the window does not flicker.
@@ -27,20 +26,18 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
     move |window, cx| Tooltip::new(text.clone()).build(window, cx)
 }
 
-pub fn panel_header(palette: &Palette) -> Div {
-    div()
-        .flex_none()
-        .h(px(PANEL_HEADER_HEIGHT))
-        .px_4()
-        .gap_2()
-        .flex()
-        .items_center()
-        .border_b_1()
-        .border_color(palette.border)
-}
-
 pub fn section_title(text: impl Into<SharedString>) -> Div {
     div().text_size(px(SECTION_SIZE)).font_weight(FontWeight::SEMIBOLD).truncate().child(text.into())
+}
+
+/// A heading in the serif font, as in a printed book.
+pub fn heading(text: impl Into<SharedString>, size: f32, cx: &App) -> Div {
+    div()
+        .font_family(serif_font(cx))
+        .text_size(px(size))
+        .font_weight(FontWeight::SEMIBOLD)
+        .truncate()
+        .child(text.into())
 }
 
 pub fn small_text(text: impl Into<SharedString>, palette: &Palette) -> Div {
@@ -83,35 +80,14 @@ pub fn key_label(text: impl Into<SharedString>, palette: &Palette) -> Div {
         .child(text.into())
 }
 
-/// Two choices side by side, of which one is active.
-pub fn segments(palette: &Palette) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .p(px(2.0))
-        .gap(px(2.0))
-        .rounded(px(BUTTON_RADIUS + 2.0))
-        .bg(palette.ground)
-        .border_1()
-        .border_color(palette.border)
-}
-
-pub fn segment(id: &'static str, is_active: bool, palette: &Palette) -> Stateful<Div> {
-    let text = palette.text;
-    div()
-        .id(id)
-        .flex()
-        .items_center()
-        .gap(px(6.0))
-        .h(px(24.0))
-        .px(px(10.0))
-        .rounded(px(BUTTON_RADIUS))
-        .text_size(px(SMALL_SIZE))
-        .font_weight(FontWeight::MEDIUM)
-        .map(|segment| match is_active {
-            true => segment.bg(Palette::tinted(palette.accent)).text_color(palette.accent),
-            false => segment.text_color(palette.secondary).hover(move |style| style.text_color(text)),
-        })
+/// A button with an icon and a label.
+pub fn labelled_button(
+    id: impl Into<gpui::ElementId>,
+    path: &'static str,
+    label: &'static str,
+    palette: &Palette,
+) -> Button {
+    Button::new(id).small().icon(icon(path, 14.0, palette.secondary)).label(label)
 }
 
 /// Fills a panel that has nothing to list: what is the case, and what can be done.

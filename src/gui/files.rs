@@ -1,20 +1,23 @@
-//! The changed files: grouped by whether they are staged, or as one commit changed them.
+//! Rows with changed files, below which their diffs open.
 
 use std::path::Path;
 
 use gpui::prelude::*;
 use gpui::{AnyElement, Context, Div, FontWeight, MouseButton, div, px};
+use gpui_component::Sizable;
+use gpui_component::button::{Button, ButtonVariants};
 
-use super::components::{loading, panel_header, placeholder, section_title, small_button, tip};
-use super::grouped::{Group, GroupedRow, GroupedRows};
+use super::components::{heading, small_button, small_text, tip};
+use super::details::run;
+use super::grouped::Group;
 use super::icons::{self, icon};
-use super::rows::{self, Highlight, LIST_ROW};
-use super::sidebar::{open_page, title_row};
-use super::theme::{Palette, SMALL_SIZE};
+use super::palette::Command;
+use super::rows::{Highlight, LIST_ROW};
+use super::theme::{BUTTON_RADIUS, Palette, SECTION_SIZE, SMALL_SIZE};
 use super::view::MainView;
 use crate::app::Panel;
 use crate::app::files::FileEntry;
-use crate::app::page::Page;
+use crate::app::reports::BlameTarget;
 use crate::git::diff::Comparison;
 use crate::git::{ChangeKind, FileChange};
 use crate::text::printable_path;
@@ -22,80 +25,73 @@ use crate::text::printable_path;
 const CHECKBOX_SIZE: f32 = 16.0;
 
 impl MainView {
-    pub fn grouped_files(&self) -> GroupedRows {
+    pub fn render_group_title(&self, group: Group, cx: &Context<Self>) -> AnyElement {
+        let palette = Palette::of(cx);
         let tree = &self.app.snapshot.tree;
-        GroupedRows::new(tree.unstaged.len(), tree.staged.len())
+        let (title, count, button, command) = match group {
+            Group::First => ("Not staged", tree.unstaged.len(), "Stage all", Command::StageAll),
+            Group::Second => ("Staged", tree.staged.len(), "Unstage all", Command::UnstageAll),
+        };
+        let button = (count > 0).then(|| small_button(title, button).on_click(run(command, cx)));
+        div()
+            .h(px(48.0))
+            .px(px(24.0))
+            .pt_3()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(heading(title, SECTION_SIZE + 1.0, cx))
+            .child(small_text(count.to_string(), &palette).flex_1())
+            .children(button)
+            .into_any_element()
     }
 
-    /// The row of the selected file in the list on the screen.
-    pub fn selected_file_row(&self) -> usize {
-        let index = self.app.files.cursor.selected();
-        match self.pages.current() {
-            // Together with the first file, its title comes into view.
-            Page::Changes if index == 0 => 0,
-            Page::Changes => self.grouped_files().row_of(index),
-            Page::History => index,
-        }
-    }
-
-    pub fn render_uncommitted_files(&self, cx: &Context<Self>) -> Div {
-        let palette = Palette::of(cx);
-        let panel = self.panel(Panel::Files, cx);
-        if !self.app.has_looked() {
-            return panel.child(loading("loading-files", &palette));
-        }
-        if self.app.files.entries.is_empty() {
-            let clean = placeholder(
-                icons::CLEAN,
-                "No uncommitted changes",
-                "Files you edit show up here by themselves.",
-                &palette,
-            );
-            let button = small_button("show-history", "Show history");
-            return panel.child(
-                clean.child(div().pt_2().child(button.on_click(cx.listener(open_page(Page::History))))),
-            );
-        }
-        let grouped = self.grouped_files();
-        let list = self.files_list.list("files", grouped.row_count(), cx, move |view, row, cx| {
-            let title = |text, group| title_row(text, grouped.item_count(group), &Palette::of(cx));
-            Some(match grouped.row_at(row)? {
-                GroupedRow::Title(Group::First) => title("Not staged", Group::First),
-                GroupedRow::Title(Group::Second) => title("Staged", Group::Second),
-                GroupedRow::Item(index) => view.render_file_row(index, cx)?,
-            })
-        });
-        panel.child(self.files_list.scrollable(list))
-    }
-
-    pub fn render_committed_files(&self, cx: &Context<Self>) -> Div {
-        let palette = Palette::of(cx);
-        let count = self.app.files.entries.len();
-        let list = self.files_list.list("files", count, cx, |view, row, cx| view.render_file_row(row, cx));
-        self.panel(Panel::Files, cx)
-            .child(title_row("Changed files", count, &palette))
-            .child(self.files_list.scrollable(list))
-    }
-
-    fn render_file_row(&self, index: usize, cx: &Context<Self>) -> Option<AnyElement> {
-        let entry = self.app.files.entries.get(index)?;
+    pub fn render_file_row(&self, index: usize, cx: &Context<Self>) -> AnyElement {
+        let Some(entry) = self.app.files.entries.get(index) else { return div().into_any_element() };
         let palette = Palette::of(cx);
         let is_selected = self.app.files.cursor.selected() == index;
         let highlight = Highlight::new(is_selected, self.app.focus == Panel::Files);
-        let row = rows::row(("file", index), highlight, &palette)
+        let is_open = is_selected && self.unfolded.file;
+        let arrow = if is_open { icons::EXPANDED } else { icons::COLLAPSED };
+        let row = super::rows::row(("file", index), highlight, &palette)
+            .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |view, _, window, cx| {
-                    view.focus_panel(Panel::Files, window, cx);
-                    view.app.select_file_row(index);
-                    view.after_input(window, cx);
-                }),
+                cx.listener(move |view, _, window, cx| view.click_file(index, window, cx)),
             )
+            .child(icon(arrow, 14.0, palette.secondary))
             .children(self.render_checkbox(index, entry, cx))
             .child(change_letter(entry.change.kind, &palette))
             .child(file_name(&entry.change.path, &palette))
+            .children(is_open.then(|| self.render_file_actions(entry, cx)))
             .tooltip(tip(describe(&entry.change)));
-        Some(rows::in_list(row))
+        div().w_full().h(px(LIST_ROW + 2.0)).px_4().py(px(1.0)).child(row).into_any_element()
+    }
+
+    fn render_file_actions(&self, entry: &FileEntry, cx: &Context<Self>) -> Div {
+        let change = &entry.change;
+        let revision = match &entry.comparison {
+            Comparison::Commit { id } => Some(id.clone()),
+            Comparison::Between { to, .. } => Some(to.clone()),
+            Comparison::IndexToWorkTree | Comparison::HeadToIndex => None,
+        };
+        let has_past = change.kind != ChangeKind::Untracked;
+        let action = |id, label, command| {
+            // Otherwise the row below the button would close the file.
+            let button = Button::new(id).ghost().xsmall().label(label).on_click(run(command, cx));
+            div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(button)
+        };
+        let blame = Command::Blame(BlameTarget { path: change.path.clone(), revision });
+        div()
+            .flex_none()
+            .flex()
+            .gap_1()
+            .when(has_past, |actions| {
+                actions.child(action("file-history", "History", Command::FileHistory(change.path.clone())))
+            })
+            .when(has_past && change.kind != ChangeKind::Deleted, |actions| {
+                actions.child(action("file-blame", "Blame", blame))
+            })
     }
 
     /// Files of a commit have none.
@@ -103,7 +99,7 @@ impl MainView {
         let is_staged = match entry.comparison {
             Comparison::IndexToWorkTree => false,
             Comparison::HeadToIndex => true,
-            Comparison::Commit { .. } => return None,
+            Comparison::Commit { .. } | Comparison::Between { .. } => return None,
         };
         let palette = Palette::of(cx);
         let accent = palette.accent;
@@ -120,59 +116,34 @@ impl MainView {
             .bg(if is_staged { accent } else { palette.surface })
             .hover(move |style| style.border_color(accent))
             .when(is_staged, |checkbox| checkbox.child(icon(icons::CHECK, 12.0, palette.on_accent)))
-            .on_click(cx.listener(|view, _, window, cx| {
-                // Pressing the button has already selected the row.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |view, _, window, cx| {
+                view.app.select_file_row(index);
                 view.app.toggle_file();
                 view.after_input(window, cx);
             }))
             .tooltip(tip(if is_staged { "Unstage this file (Space)" } else { "Stage this file (Space)" }));
         Some(checkbox.into_any_element())
     }
-
-    /// Names the file whose diff is below, and stages it as a whole.
-    pub fn render_file_header(&self, entry: &FileEntry, cx: &Context<Self>) -> AnyElement {
-        let palette = Palette::of(cx);
-        let path = printable_path(&entry.change.path);
-        let action = match entry.comparison {
-            Comparison::IndexToWorkTree => Some("Stage file"),
-            Comparison::HeadToIndex => Some("Unstage file"),
-            Comparison::Commit { .. } => None,
-        };
-        let button = action.map(|label| {
-            small_button("toggle-file", label).on_click(cx.listener(|view, _, window, cx| {
-                view.app.toggle_file();
-                view.after_input(window, cx);
-            }))
-        });
-        panel_header(&palette)
-            .child(change_letter(entry.change.kind, &palette))
-            .child(
-                div()
-                    .id("file-path")
-                    .flex_1()
-                    .min_w_0()
-                    .tooltip(tip(describe(&entry.change)))
-                    .child(section_title(path)),
-            )
-            .children(button)
-            .into_any_element()
-    }
 }
 
 fn change_letter(kind: ChangeKind, palette: &Palette) -> Div {
     let color = palette.of_change(kind);
+    let label = if kind == ChangeKind::Conflicted { "Conflict" } else { kind.letter() };
     div()
         .flex_none()
-        .size(px(18.0))
+        .min_w(px(18.0))
+        .h(px(18.0))
+        .px_1()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(4.0))
+        .rounded(px(BUTTON_RADIUS - 2.0))
         .bg(Palette::tinted(color))
         .text_color(color)
         .text_size(px(11.0))
         .font_weight(FontWeight::SEMIBOLD)
-        .child(kind.letter())
+        .child(label)
 }
 
 /// The name first, because the end of a long path is what gets cut off.
@@ -211,10 +182,4 @@ fn describe(change: &FileChange) -> String {
     };
     let origin = change.original_path.as_ref().map(|path| format!(" (from {})", printable_path(path)));
     format!("{word}: {}{}", printable_path(&change.path), origin.unwrap_or_default())
-}
-
-/// How much room a few files need, so a commit with one file leaves the rest to the diff.
-pub fn height_for(file_count: usize) -> f32 {
-    const MOST_ROWS: usize = 5;
-    (file_count.clamp(1, MOST_ROWS) + 1) as f32 * LIST_ROW + 8.0
 }

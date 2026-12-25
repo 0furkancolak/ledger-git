@@ -1,10 +1,11 @@
-//! The colours, fonts and sizes of the window, in a light and a dark version.
+//! The colours, fonts and sizes of the window: ink on warm paper, or by lamplight.
 
-use gpui::{App, Hsla, Window, px, rgb};
+use gpui::{App, Global, Hsla, SharedString, Window, px, rgb};
 use gpui_component::{ActiveTheme, Theme, ThemeMode};
 
 use crate::git::ChangeKind;
 use crate::git::diff::LineKind;
+use crate::syntax::Token;
 
 pub const TITLE_SIZE: f32 = 20.0;
 pub const SECTION_SIZE: f32 = 14.0;
@@ -18,6 +19,9 @@ const TINT: f32 = 0.12;
 const WEAK_TINT: f32 = 0.07;
 /// Where the user interface of the system is not available by name.
 const LINUX_FONTS: [&str; 3] = ["Inter", "Noto Sans", "DejaVu Sans"];
+/// For headings, as in a printed book. The first two come with macOS.
+const SERIF_FONTS: [&str; 6] =
+    ["Iowan Old Style", "Georgia", "Noto Serif", "Source Serif 4", "DejaVu Serif", "Liberation Serif"];
 
 #[derive(Clone, Copy)]
 pub struct Palette {
@@ -32,36 +36,39 @@ pub struct Palette {
     pub success: Hsla,
     pub warning: Hsla,
     pub error: Hsla,
+    is_dark: bool,
 }
 
 impl Palette {
     fn light() -> Self {
         Self {
-            ground: rgb(0xF7F8FA).into(),
-            surface: rgb(0xFFFFFF).into(),
-            border: rgb(0xE4E7EC).into(),
-            text: rgb(0x1A1D23).into(),
-            secondary: rgb(0x667085).into(),
-            accent: rgb(0x3B6FF5).into(),
-            on_accent: rgb(0xFFFFFF).into(),
-            success: rgb(0x16A34A).into(),
-            warning: rgb(0xD97706).into(),
-            error: rgb(0xDC2626).into(),
+            ground: rgb(0xF3ECDD).into(),
+            surface: rgb(0xFCF8EF).into(),
+            border: rgb(0xE2D7C1).into(),
+            text: rgb(0x2A241C).into(),
+            secondary: rgb(0x766A58).into(),
+            accent: rgb(0xB45309).into(),
+            on_accent: rgb(0xFFFBF2).into(),
+            success: rgb(0x4B7A24).into(),
+            warning: rgb(0xA16207).into(),
+            error: rgb(0xB5382B).into(),
+            is_dark: false,
         }
     }
 
     fn dark() -> Self {
         Self {
-            ground: rgb(0x15171C).into(),
-            surface: rgb(0x1D2027).into(),
-            border: rgb(0x2C313B).into(),
-            text: rgb(0xE8EAED).into(),
-            secondary: rgb(0x98A1B0).into(),
-            accent: rgb(0x6C93FF).into(),
-            on_accent: rgb(0x15171C).into(),
-            success: rgb(0x4ADE80).into(),
-            warning: rgb(0xFBBF24).into(),
-            error: rgb(0xF87171).into(),
+            ground: rgb(0x191511).into(),
+            surface: rgb(0x221D18).into(),
+            border: rgb(0x3B332A).into(),
+            text: rgb(0xEDE3D3).into(),
+            secondary: rgb(0xAA9D89).into(),
+            accent: rgb(0xF0A63A).into(),
+            on_accent: rgb(0x221D18).into(),
+            success: rgb(0xA3C76D).into(),
+            warning: rgb(0xE3C15B).into(),
+            error: rgb(0xE98A78).into(),
+            is_dark: true,
         }
     }
 
@@ -92,6 +99,9 @@ impl Palette {
                 LineColors { marker: self.error, background: Some(Self::tinted(self.error)) }
             }
             LineKind::Hunk => LineColors { marker: self.secondary, background: Some(self.ground) },
+            LineKind::ConflictMarker => {
+                LineColors { marker: self.warning, background: Some(self.warning.opacity(2.0 * TINT)) }
+            }
             LineKind::Context | LineKind::Header | LineKind::Note => {
                 LineColors { marker: self.secondary, background: None }
             }
@@ -107,13 +117,38 @@ impl Palette {
         }
     }
 
-    /// Lines of the graph that are next to each other get colours that are easy to tell apart.
-    pub fn of_graph_line(&self, number: usize) -> Hsla {
-        let violet = rgb(0x9B6CF0).into();
-        let teal = rgb(0x17A2A2).into();
-        let colors = [self.accent, violet, self.success, self.warning, teal, self.error];
-        colors[number % colors.len()]
+    /// Inks for the lines of the graph and for authors. Neighbours are easy to tell apart.
+    pub fn ink(&self, number: usize) -> Hsla {
+        let colors = match self.is_dark {
+            false => [0xC2630F, 0x2F6F73, 0x7B4B94, 0x5B7F2B, 0xA8374A, 0x3F5C9A],
+            true => [0xF0A63A, 0x6CB8B5, 0xBE92D4, 0xA3C76D, 0xE57F8B, 0x8FA8E0],
+        };
+        rgb(colors[number % colors.len()]).into()
     }
+
+    pub fn of_token(&self, token: Token) -> Hsla {
+        match token {
+            Token::Comment => self.secondary,
+            Token::Text => self.ink(3),
+            Token::Number => self.ink(4),
+            Token::Keyword => self.ink(2),
+            Token::Type => self.ink(1),
+            Token::Function => self.ink(5),
+        }
+    }
+
+    /// Behind the words that differ, on top of the tint of the line.
+    pub fn of_changed_words(&self, kind: LineKind) -> Hsla {
+        self.of_line(kind).marker.opacity(2.0 * TINT)
+    }
+}
+
+struct SerifFont(SharedString);
+
+impl Global for SerifFont {}
+
+pub fn serif_font(cx: &App) -> SharedString {
+    cx.global::<SerifFont>().0.clone()
 }
 
 pub struct LineColors {
@@ -137,6 +172,7 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
 fn apply_palette(cx: &mut App) {
     let palette = Palette::of(cx);
     let font = interface_font(cx);
+    choose_serif_font(cx);
     Theme::update(cx, |theme| {
         if let Some(font) = font {
             theme.font_family = font.into();
@@ -184,10 +220,24 @@ fn apply_palette(cx: &mut App) {
     });
 }
 
+/// Falls back to the font of the interface.
+fn choose_serif_font(cx: &mut App) {
+    if cx.has_global::<SerifFont>() {
+        return;
+    }
+    let serif = first_installed(&SERIF_FONTS, cx).map(SharedString::from);
+    let font = serif.unwrap_or_else(|| cx.theme().font_family.clone());
+    cx.set_global(SerifFont(font));
+}
+
 fn interface_font(cx: &App) -> Option<&'static str> {
     if !cfg!(target_os = "linux") {
         return None;
     }
+    first_installed(&LINUX_FONTS, cx)
+}
+
+fn first_installed(fonts: &[&'static str], cx: &App) -> Option<&'static str> {
     let installed = cx.text_system().all_font_names();
-    LINUX_FONTS.into_iter().find(|font| installed.iter().any(|name| name == font))
+    fonts.iter().copied().find(|font| installed.iter().any(|name| name == font))
 }

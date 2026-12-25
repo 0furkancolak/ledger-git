@@ -9,7 +9,13 @@ mod tests;
 /// The part of the window whose keys are handled here.
 pub const CONTEXT: &str = "Ledger";
 
-actions!(ledger, [Quit, NextPanel, PreviousPanel, Leave, Commit, Search]);
+/// The field of the command palette, whose arrow keys move through the list below it.
+pub const PALETTE_INPUT: &str = "Palette > Input";
+
+actions!(
+    ledger,
+    [Quit, NextPanel, PreviousPanel, Leave, Commit, Search, Commands, Copy, NextEntry, PreviousEntry]
+);
 
 /// `None` for keys without a meaning here, such as shortcuts of the window system.
 pub fn terminal_key(keystroke: &Keystroke) -> Option<KeyCode> {
