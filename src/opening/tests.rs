@@ -24,7 +24,10 @@ fn says_why_a_repository_cannot_be_opened() {
     let directory = tempfile::tempdir().unwrap();
     fs::write(directory.path().join(".git"), "gitdir: missing\n").unwrap();
     let Opening::Choice { problem } = from_directory(directory.path()) else { panic!("broken repository") };
-    assert!(problem.unwrap().contains("missing"));
+    // The words differ between versions of git, but they must be passed on.
+    let explanation = Repository::discover(directory.path()).unwrap_err().to_string();
+    assert!(!explanation.is_empty());
+    assert_eq!(problem, Some(explanation));
 }
 
 #[test]
