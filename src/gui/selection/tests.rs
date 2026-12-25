@@ -9,7 +9,7 @@ fn diff() -> Diff {
         line(LineKind::Removed, "-eski"),
         line(LineKind::Added, "+yeni"),
     ];
-    Diff { lines, ..Diff::default() }
+    Diff { lines, marker_width: 1, ..Diff::default() }
 }
 
 fn marked(start: usize, end: usize, side: Side) -> LineSelection {

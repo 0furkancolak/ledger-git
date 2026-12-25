@@ -58,6 +58,6 @@ impl LineSelection {
 
     /// The text as it is in the file, without the markers of the diff.
     pub fn text(&self, diff: &Diff) -> String {
-        self.lines(diff).map(|line| format!("{}\n", diff.lines[line].content())).collect()
+        self.lines(diff).map(|line| format!("{}\n", diff.content(line))).collect()
     }
 }

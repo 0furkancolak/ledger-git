@@ -169,7 +169,8 @@ fn diff_items(diff: &Diff, layout: DiffLayout) -> Vec<Item> {
     let has = |kind| diff.lines.iter().any(|line| line.kind == kind);
     // A new or deleted file would leave one of the columns empty.
     let has_two_sides = has(LineKind::Context) || (has(LineKind::Added) && has(LineKind::Removed));
-    if layout == DiffLayout::OneColumn || !has_two_sides {
+    let is_conflict = diff.marker_width > 1;
+    if layout == DiffLayout::OneColumn || !has_two_sides || is_conflict {
         return (diff.content_start..diff.lines.len()).map(Item::Line).collect();
     }
     let item = |row: &SplitRow| match *row {

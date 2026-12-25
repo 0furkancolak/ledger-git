@@ -86,12 +86,16 @@ impl MainView {
         }
         let palette = Palette::of(cx);
         let numbers = diff.numbers.get(index).copied().unwrap_or_default();
-        let is_wide = self.width == Width::Wide;
+        // Without room for both numbers, the one that the line has.
+        let (first, second) = match self.width {
+            Width::Wide => (Some(number(numbers.old, &palette)), numbers.new),
+            Width::Narrow => (None, numbers.new.or(numbers.old)),
+        };
         self.in_file(cx)
             .child(
                 self.selectable(("line", index), index, Side::Both, cx)
-                    .children(is_wide.then(|| number(numbers.old, &palette)))
-                    .child(number(numbers.new.or(numbers.old), &palette))
+                    .children(first)
+                    .child(number(second, &palette))
                     .child(self.render_marker(index, line, cx))
                     .child(self.render_text(diff, index, line, cx)),
             )
@@ -242,7 +246,7 @@ impl MainView {
             .min_w_0()
             .pr_3()
             .text_color(if is_code { palette.text } else { palette.secondary })
-            .child(code(line.content(), spans, words, &palette))
+            .child(code(diff.content(index), spans, words, &palette))
     }
 
     fn render_hunk_title(
@@ -313,10 +317,9 @@ pub fn code(
 /// What differs from the line on the other side.
 fn changed_words(diff: &Diff, index: usize) -> Vec<Range<usize>> {
     let Some(other) = diff.counterparts.get(index).copied().flatten() else { return Vec::new() };
-    let (line, other_line) = (&diff.lines[index], &diff.lines[other]);
-    match line.kind {
-        LineKind::Removed => changed_parts(line.content(), other_line.content()).0,
-        _ => changed_parts(other_line.content(), line.content()).1,
+    match diff.lines[index].kind {
+        LineKind::Removed => changed_parts(diff.content(index), diff.content(other)).0,
+        _ => changed_parts(diff.content(other), diff.content(index)).1,
     }
 }
 

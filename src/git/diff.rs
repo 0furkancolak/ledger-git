@@ -74,16 +74,6 @@ impl DiffLine {
     pub fn is_header(&self) -> bool {
         self.kind == LineKind::Header
     }
-
-    /// The text without its marker. In the diff of a conflict the second marker stays.
-    pub fn content(&self) -> &str {
-        match self.kind {
-            LineKind::Added | LineKind::Removed | LineKind::Context | LineKind::ConflictMarker => {
-                self.text.strip_prefix(['+', '-', ' ']).unwrap_or(&self.text)
-            }
-            LineKind::Hunk | LineKind::Header | LineKind::Note => &self.text,
-        }
-    }
 }
 
 /// A block of changed lines that can be staged on its own.
@@ -108,6 +98,9 @@ pub struct Diff {
     pub hunks: Vec<Hunk>,
     /// The position of the line with the most characters.
     pub longest_line: usize,
+    /// How many characters at the start of a line say what happened to it. A conflict has one for
+    /// each side.
+    pub marker_width: usize,
     /// For each of the lines.
     pub numbers: Vec<LineNumbers>,
     /// The first line that is not a header. A diff of headers only counts as content.
@@ -129,10 +122,16 @@ impl Diff {
 
     fn new(lines: Vec<DiffLine>, hunks: Vec<Hunk>) -> Self {
         let content_start = lines.iter().position(|line| !line.is_header()).unwrap_or(0);
-        let split_rows = pairs::side_by_side(&lines, content_start);
+        let marker_width = marker_width(&lines);
+        let split_rows = match marker_width {
+            1 => pairs::side_by_side(&lines, content_start),
+            // A conflict has more sides than there are columns.
+            _ => (content_start..lines.len()).map(SplitRow::Whole).collect(),
+        };
         Self {
             longest_line: longest_line(&lines, 0),
             longest_content_line: longest_line(&lines, content_start),
+            marker_width,
             numbers: numbers::number_lines(&lines),
             counterparts: pairs::counterparts(&split_rows, lines.len()),
             split_rows,
@@ -151,12 +150,30 @@ impl Diff {
         }
     }
 
+    /// A line as it is in the file, without the markers.
+    pub fn content(&self, line: usize) -> &str {
+        let line = &self.lines[line];
+        match line.kind {
+            LineKind::Added | LineKind::Removed | LineKind::Context | LineKind::ConflictMarker => {
+                line.text.get(self.marker_width..).unwrap_or_default()
+            }
+            LineKind::Hunk | LineKind::Header | LineKind::Note => &line.text,
+        }
+    }
+
     /// Which hunk a line belongs to.
     pub fn hunk_at(&self, line: usize) -> Option<usize> {
         let following = self.hunks.partition_point(|hunk| hunk.first_line <= line);
         let index = following.checked_sub(1)?;
         (line - self.hunks[index].first_line < self.hunks[index].line_count).then_some(index)
     }
+}
+
+/// A hunk starts with one more `@` than its lines have markers.
+fn marker_width(lines: &[DiffLine]) -> usize {
+    let hunk = lines.iter().find(|line| line.kind == LineKind::Hunk);
+    let at_signs = hunk.map_or(2, |line| line.text.bytes().take_while(|byte| *byte == b'@').count());
+    at_signs.saturating_sub(1)
 }
 
 fn longest_line(lines: &[DiffLine], start: usize) -> usize {
@@ -182,7 +199,7 @@ impl Repository {
     ) -> Result<Diff, GitError> {
         let mut diff = self.plain_diff(comparison, change, cancel)?;
         if let Some(language) = syntax::language_of(&change.path) {
-            diff.syntax = highlighted(&diff.lines, language);
+            diff.syntax = highlighted(&diff, language);
         }
         Ok(diff)
     }
@@ -261,23 +278,23 @@ impl Repository {
 }
 
 /// The old and the new version are separate texts, each with its own comments of several lines.
-fn highlighted(lines: &[DiffLine], language: &'static Language) -> Vec<Vec<syntax::Span>> {
+fn highlighted(diff: &Diff, language: &'static Language) -> Vec<Vec<syntax::Span>> {
     let mut old = Highlighter::new(language);
     let mut new = Highlighter::new(language);
-    let mut highlight = |line: &DiffLine| match line.kind {
+    let highlight = |line: usize| match diff.lines[line].kind {
         LineKind::Context => {
-            old.highlight(line.content());
-            new.highlight(line.content())
+            old.highlight(diff.content(line));
+            new.highlight(diff.content(line))
         }
-        LineKind::Added => new.highlight(line.content()),
-        LineKind::Removed => old.highlight(line.content()),
+        LineKind::Added => new.highlight(diff.content(line)),
+        LineKind::Removed => old.highlight(diff.content(line)),
         LineKind::Hunk => {
             (old, new) = (Highlighter::new(language), Highlighter::new(language));
             Vec::new()
         }
         LineKind::Header | LineKind::ConflictMarker | LineKind::Note => Vec::new(),
     };
-    lines.iter().map(&mut highlight).collect()
+    (0..diff.lines.len()).map(highlight).collect()
 }
 
 fn with_paths<'a>(command: &'a mut Command, change: &FileChange) -> &'a mut Command {

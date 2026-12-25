@@ -29,7 +29,7 @@ fn rows_below_an_opened_commit_keep_their_place() {
 fn diff(kinds: &[LineKind]) -> Diff {
     let lines = kinds.iter().map(|kind| crate::git::diff::DiffLine { kind: *kind, text: " x".into() });
     let split_rows = vec![SplitRow::Pair { old: Some(0), new: Some(1) }];
-    Diff { lines: lines.collect(), split_rows, ..Diff::default() }
+    Diff { lines: lines.collect(), split_rows, marker_width: 1, ..Diff::default() }
 }
 
 #[test]

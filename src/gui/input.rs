@@ -12,6 +12,7 @@ use super::view::MainView;
 use crate::app::cursor::Movement;
 use crate::app::page::{Direction, Page};
 use crate::app::{Dialog, Panel};
+use crate::git::diff::Comparison;
 use crate::git::history::Commit;
 
 const SCROLL_STEP: f32 = 60.0;
@@ -64,7 +65,9 @@ impl MainView {
             KeyCode::Char('b') => self.open_commands("Switch to ", window, cx),
             KeyCode::Char('v') => self.toggle_diff_layout(),
             KeyCode::Char('t') => theme::toggle(window, cx),
-            KeyCode::Char('s' | 'u' | ' ') if self.selection.is_some() => self.toggle_selected_lines(),
+            KeyCode::Char(key @ ('s' | 'u' | ' ')) if self.selection.is_some() => {
+                self.toggle_selected_lines(key);
+            }
             KeyCode::Enter => self.toggle_unfolded(),
             KeyCode::Esc => self.step_back(window, cx),
             // It would show the message of a commit that is not on this page.
@@ -206,9 +209,18 @@ impl MainView {
         self.after_input(window, cx);
     }
 
-    pub fn toggle_selected_lines(&mut self) {
-        if let (Some(selection), Some(diff)) = (&self.selection, &self.app.diff.content) {
-            let lines = selection.changed_lines(diff);
+    /// `s` only stages, `u` only unstages, and the space bar does what is possible.
+    fn toggle_selected_lines(&mut self, key: char) {
+        let (Some(selection), Some(diff)) = (&self.selection, &self.app.diff.content) else { return };
+        let lines = selection.changed_lines(diff);
+        let is_possible = match (key, self.app.selected_comparison()) {
+            ('s', comparison) => comparison == Some(&Comparison::IndexToWorkTree),
+            ('u', comparison) => comparison == Some(&Comparison::HeadToIndex),
+            _ => true,
+        };
+        if lines.is_empty() {
+            self.app.notify("Mark an added or removed line first");
+        } else if is_possible {
             self.app.toggle_lines(&lines);
         }
     }

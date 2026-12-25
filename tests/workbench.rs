@@ -208,6 +208,8 @@ fn a_conflict_is_shown_with_its_markers() {
     let diff = repository.diff(&Comparison::IndexToWorkTree, &change, &token()).unwrap();
     let markers = diff.lines.iter().filter(|line| line.kind == LineKind::ConflictMarker).count();
     assert_eq!(markers, 3);
+    let contents: Vec<_> = (diff.content_start..diff.lines.len()).map(|line| diff.content(line)).collect();
+    assert_eq!(contents[1..], ["<<<<<<< HEAD", "ana", "=======", "yan", ">>>>>>> yan"]);
 }
 
 #[test]

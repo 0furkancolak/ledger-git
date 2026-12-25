@@ -27,7 +27,7 @@ impl MainView {
         }
         let page = page.child(self.render_message_sheet(height, cx));
         if self.app.snapshot.tree.change_count() == 0 {
-            let explanation = "Everything is committed. Changes to your files show up here by themselves.";
+            let explanation = "There is nothing to commit. Changes to your files show up here by themselves.";
             return page.child(placeholder(icons::CLEAN, "A clean page", explanation, &palette));
         }
         page.child(self.render_sheet(cx))

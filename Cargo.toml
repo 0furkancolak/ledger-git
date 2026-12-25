@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 publish = false
-description = "Small git client: history, coloured diff, staging by file or hunk, and commit"
+description = "Small git client: time line, coloured diff, staging down to single lines, search, stash and commit"
 
 [features]
 # The window. It needs a newer compiler than the terminal program: stable Rust 1.101 or later.
