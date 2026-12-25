@@ -3,6 +3,9 @@ name = "ledger-git"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
+license = "MIT"
+repository = "https://github.com/0furkancolak/ledger-git"
+readme = "README.md"
 publish = false
 description = "Small git client: time line, coloured diff, staging down to single lines, search, stash and commit"
 
