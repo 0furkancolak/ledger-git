@@ -1,7 +1,12 @@
-//! The two pages of the window. The terminal screen shows everything at once and needs none.
+//! The pages of the window. The terminal screen shows everything at once and needs none.
 
+use super::cursor::{Cursor, Movement};
 use super::history::{Paging, WORKING_TREE_ROW};
+use super::reports::BlameTarget;
+use super::subject::Subject;
 use super::{App, Panel};
+use crate::git::history::Commit;
+use crate::git::stash::Stash;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Page {
@@ -10,13 +15,21 @@ pub enum Page {
     Changes,
     /// The commits, and what the selected one changed.
     History,
+    Stashes,
+    /// Two commits against each other.
+    Compare,
+    /// Who last changed each line of a file.
+    Blame,
+    Statistics,
 }
 
 impl Page {
     fn panels(self) -> &'static [Panel] {
         match self {
-            Self::Changes => &[Panel::Files, Panel::Diff],
-            Self::History => &[Panel::History, Panel::Files, Panel::Diff],
+            Self::Changes | Self::Compare => &[Panel::Files, Panel::Diff],
+            Self::Blame | Self::Statistics => &[Panel::Diff],
+            // The list of stashes takes the place of the commits.
+            Self::History | Self::Stashes => &[Panel::History, Panel::Files, Panel::Diff],
         }
     }
 }
@@ -32,6 +45,9 @@ pub enum Direction {
 pub struct Pages {
     current: Page,
     last_commit: Option<String>,
+    stash: Cursor,
+    /// The older one first.
+    compared: Option<(Commit, Commit)>,
 }
 
 impl Pages {
@@ -50,6 +66,66 @@ impl Pages {
         self.settle(app);
     }
 
+    /// Shows what leads from one commit to the other.
+    pub fn compare(&mut self, from: Commit, to: Commit, app: &mut App) {
+        self.compared = Some((from, to));
+        self.open(Page::Compare, app);
+    }
+
+    pub fn compared(&self) -> Option<&(Commit, Commit)> {
+        self.compared.as_ref()
+    }
+
+    pub fn blame(&mut self, target: BlameTarget, app: &mut App) {
+        app.read_blame(target);
+        self.open(Page::Blame, app);
+    }
+
+    pub fn open_statistics(&mut self, app: &mut App) {
+        app.read_statistics();
+        self.open(Page::Statistics, app);
+    }
+
+    /// Selects a commit in the history, wherever it was named.
+    pub fn show_commit(&mut self, id: &str, app: &mut App) {
+        self.last_commit = Some(id.to_owned());
+        app.visit(None);
+        app.show_commit(id);
+        self.open(Page::History, app);
+    }
+
+    pub fn selected_stash<'a>(&self, app: &'a App) -> Option<&'a Stash> {
+        app.snapshot.stashes.get(self.stash.selected())
+    }
+
+    pub fn stash_position(&self) -> usize {
+        self.stash.selected()
+    }
+
+    pub fn select_stash(&mut self, position: usize, app: &mut App) {
+        self.stash.select(position, app.snapshot.stashes.len());
+        self.settle(app);
+    }
+
+    pub fn move_stash(&mut self, movement: Movement, app: &mut App) {
+        self.stash.move_by(movement, app.snapshot.stashes.len());
+        self.settle(app);
+    }
+
+    /// What the page shows instead of the selected history row.
+    fn visited(&self, app: &App) -> Option<Subject> {
+        match (self.current, &self.compared) {
+            (Page::Stashes, _) => {
+                let stash = self.selected_stash(app);
+                Some(stash.map_or(Subject::WorkingTree, |stash| Subject::Stash { id: stash.id.clone() }))
+            }
+            (Page::Compare, Some((from, to))) => {
+                Some(Subject::Between { from: from.id.clone(), to: to.id.clone() })
+            }
+            _ => None,
+        }
+    }
+
     fn return_to_last_commit(&self, app: &mut App) {
         let last_commit = self.last_commit.as_ref();
         let index = last_commit.and_then(|id| app.history.commits.iter().position(|commit| commit.id == *id));
@@ -63,6 +139,8 @@ impl Pages {
         if !self.current.panels().contains(&app.focus) {
             app.focus = self.current.panels()[0];
         }
+        self.stash.select(self.stash.selected(), app.snapshot.stashes.len());
+        app.visit(self.visited(app));
         match self.current {
             Page::Changes => app.select_commit_row(WORKING_TREE_ROW),
             Page::History => {
@@ -75,6 +153,7 @@ impl Pages {
                     self.last_commit = Some(commit.id.clone());
                 }
             }
+            Page::Stashes | Page::Compare | Page::Blame | Page::Statistics => {}
         }
     }
 

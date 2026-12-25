@@ -14,7 +14,7 @@ use crate::text::{printable, printable_line};
 
 const WIDTH: u16 = 76;
 const MESSAGE_HEIGHT: u16 = 12;
-const TEXT_HEIGHT: u16 = 18;
+const TEXT_HEIGHT: u16 = 24;
 const SEARCH_HEIGHT: u16 = 3;
 const TEXT_KEYS: &str = " ↑↓ scroll  Any other key closes ";
 
@@ -29,10 +29,12 @@ Space, s, u        Diff panel: toggle, stage or unstage the marked hunk
 n, p               Diff panel: next or previous hunk
 c                  Write a commit message, Ctrl+S commits
 
-/                  Search by message, author or commit id
+/                  Search by message, author or commit id. Filters can be added:
+                   author:ada since:2026-01-31 until:30d file:src/a.rs code:text
 a                  Show the current branch or all branches
 m                  Show the whole message of the selected commit
 b                  Switch to another local branch
+f                  Fetch from the remote repositories
 r                  Read everything again
 Esc                Cancel the running work, or leave the search
 q, Ctrl+C          Quit";

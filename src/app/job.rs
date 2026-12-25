@@ -7,10 +7,14 @@ use std::time::{Duration, Instant};
 
 use super::files::FileEntry;
 use super::history::Source;
+use super::reports::BlameTarget;
+use super::subject::{Details, Subject};
 use crate::git::actions::CommitOutcome;
+use crate::git::blame::Blame;
 use crate::git::diff::{Diff, Hunk};
 use crate::git::history::Commit;
 use crate::git::snapshot::Snapshot;
+use crate::git::statistics::Statistics;
 use crate::git::{FileChange, GitError, Repository};
 use crate::process::CancelToken;
 
@@ -18,8 +22,10 @@ use crate::process::CancelToken;
 pub enum Job {
     LookAtRepository { reason: LookReason, watched_file: Option<PathBuf> },
     ReadCommits { source: Source, skip: usize, count: usize },
-    ReadCommitDetails { id: String },
+    ReadDetails(Subject),
     ReadDiff(FileEntry),
+    ReadBlame(BlameTarget),
+    ReadStatistics,
     Act(Action),
 }
 
@@ -36,21 +42,64 @@ pub enum LookReason {
 pub enum Action {
     Stage(FileChange),
     Unstage(FileChange),
-    StageHunk { change: FileChange, hunk: Hunk },
-    UnstageHunk { change: FileChange, hunk: Hunk },
-    Commit { message: String },
-    Switch { branch: String },
+    StageHunk {
+        change: FileChange,
+        hunk: Hunk,
+    },
+    UnstageHunk {
+        change: FileChange,
+        hunk: Hunk,
+    },
+    /// Several files in a row. When one fails, those before it stay staged.
+    StageAll(Vec<FileChange>),
+    UnstageAll(Vec<FileChange>),
+    /// The numbers are positions in the hunk.
+    StageLines {
+        change: FileChange,
+        hunk: Hunk,
+        lines: Vec<usize>,
+    },
+    UnstageLines {
+        change: FileChange,
+        hunk: Hunk,
+        lines: Vec<usize>,
+    },
+    Commit {
+        message: String,
+    },
+    Switch {
+        branch: String,
+    },
+    CreateBranch {
+        name: String,
+        commit: String,
+    },
+    CreateTag {
+        name: String,
+        commit: String,
+    },
+    Stash {
+        message: String,
+    },
+    ApplyStash {
+        id: String,
+    },
+    Fetch,
 }
 
 #[derive(Debug)]
 pub enum Findings {
     Snapshot(Box<Snapshot>),
     Commits(Vec<Commit>),
-    CommitDetails { message: String, files: Vec<FileChange> },
+    Details(Details),
+    Blame(Blame),
+    Statistics(Statistics),
     Diff(Diff),
     Staged,
     Unstaged,
     Switched,
+    /// An action that has nothing else to report.
+    Done(&'static str),
     Committed(CommitOutcome),
 }
 
@@ -65,10 +114,11 @@ impl Job {
                 None => repository.commits(&source.tips, *skip, *count, cancel),
             }
             .map(Findings::Commits),
-            Self::ReadCommitDetails { id } => Ok(Findings::CommitDetails {
-                message: repository.commit_message(id, cancel)?,
-                files: repository.commit_files(id, cancel)?,
-            }),
+            Self::ReadDetails(subject) => subject.read(repository, cancel).map(Findings::Details),
+            Self::ReadBlame(target) => {
+                repository.blame(&target.path, target.revision.as_deref(), cancel).map(Findings::Blame)
+            }
+            Self::ReadStatistics => repository.statistics(cancel).map(Findings::Statistics),
             Self::ReadDiff(entry) => {
                 repository.diff(&entry.comparison, &entry.change, cancel).map(Findings::Diff)
             }
@@ -92,9 +142,27 @@ impl Action {
             Self::Stage(change)
             | Self::Unstage(change)
             | Self::StageHunk { change, .. }
-            | Self::UnstageHunk { change, .. } => Some(change),
-            Self::Commit { .. } | Self::Switch { .. } => None,
+            | Self::UnstageHunk { change, .. }
+            | Self::StageLines { change, .. }
+            | Self::UnstageLines { change, .. } => Some(change),
+            Self::StageAll(_)
+            | Self::UnstageAll(_)
+            | Self::Commit { .. }
+            | Self::Switch { .. }
+            | Self::CreateBranch { .. }
+            | Self::CreateTag { .. }
+            | Self::Stash { .. }
+            | Self::ApplyStash { .. }
+            | Self::Fetch => None,
         }
+    }
+
+    /// Stopping these halfway would leave the files in a state between two versions.
+    pub fn is_all_or_nothing(&self) -> bool {
+        matches!(
+            self,
+            Self::Switch { .. } | Self::CreateBranch { .. } | Self::Stash { .. } | Self::ApplyStash { .. }
+        )
     }
 
     fn run(&self, repository: &Repository, cancel: &CancelToken) -> Result<Findings, GitError> {
@@ -107,6 +175,33 @@ impl Action {
             Self::UnstageHunk { change, hunk } => {
                 repository.unstage_hunk(change, hunk, cancel).map(|()| Findings::Unstaged)
             }
+            Self::StageAll(changes) => {
+                changes.iter().try_for_each(|change| repository.stage(change, cancel))?;
+                Ok(Findings::Staged)
+            }
+            Self::UnstageAll(changes) => {
+                changes.iter().try_for_each(|change| repository.unstage(change, cancel))?;
+                Ok(Findings::Unstaged)
+            }
+            Self::StageLines { change, hunk, lines } => {
+                repository.stage_lines(change, hunk, lines, cancel).map(|()| Findings::Staged)
+            }
+            Self::UnstageLines { change, hunk, lines } => {
+                repository.unstage_lines(change, hunk, lines, cancel).map(|()| Findings::Unstaged)
+            }
+            Self::CreateBranch { name, commit } => {
+                repository.create_branch(name, commit, cancel).map(|()| Findings::Done("Created the branch"))
+            }
+            Self::CreateTag { name, commit } => {
+                repository.create_tag(name, commit, cancel).map(|()| Findings::Done("Created the tag"))
+            }
+            Self::Stash { message } => {
+                repository.stash(message, cancel).map(|()| Findings::Done("Stashed the changes"))
+            }
+            Self::ApplyStash { id } => {
+                repository.apply_stash(id, cancel).map(|()| Findings::Done("Applied the stash"))
+            }
+            Self::Fetch => repository.fetch(cancel).map(|()| Findings::Done("Fetched")),
             Self::Switch { branch } => repository.switch(branch, cancel).map(|()| Findings::Switched),
             Self::Commit { message } => repository.commit(message, cancel).map(Findings::Committed),
         }

@@ -84,13 +84,22 @@ pub struct DiffView {
     pub content: Option<Diff>,
     pub scroll: Scroll,
     pub first_column: usize,
+    /// Changes whenever the positions of lines may mean something else.
+    pub version: usize,
     selected_hunk: usize,
 }
 
 impl DiffView {
     pub(super) fn show(&mut self, diff: Diff) {
         self.selected_hunk = self.selected_hunk.min(diff.hunks.len().saturating_sub(1));
+        if self.content.as_ref() != Some(&diff) {
+            self.version += 1;
+        }
         self.content = Some(diff);
+    }
+
+    pub(super) fn clear(&mut self) {
+        *self = Self { version: self.version + 1, ..Self::default() };
     }
 
     pub fn line_count(&self) -> usize {

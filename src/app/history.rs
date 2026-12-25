@@ -71,10 +71,6 @@ impl History {
         self.commits.get(self.cursor.selected().checked_sub(1)?)
     }
 
-    pub(super) fn is_working_tree_selected(&self) -> bool {
-        self.cursor.selected() == WORKING_TREE_ROW
-    }
-
     /// `last_visible_row` counts as well, because a window can be scrolled without selecting.
     pub(super) fn needs_page(&self, last_visible_row: usize) -> bool {
         let is_near_end = self.cursor.selected().max(last_visible_row) + PAGE_MARGIN >= self.commits.len();

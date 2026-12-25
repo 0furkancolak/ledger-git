@@ -66,6 +66,7 @@ impl App {
                 self.diff.first_column = self.diff.first_column.saturating_sub(COLUMN_STEP);
             }
             KeyCode::Char('r') => self.reload(),
+            KeyCode::Char('f') => self.fetch(),
             KeyCode::Char('c') => self.open_commit_dialog(),
             KeyCode::Char('a') => self.toggle_scope(),
             KeyCode::Char('/') => self.open_search(),

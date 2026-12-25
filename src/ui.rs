@@ -79,6 +79,9 @@ fn draw_history(frame: &mut Frame, area: Rect, app: &mut App) {
 fn history_title(app: &App) -> String {
     let directory = printable_path(app.repository_root().file_name().unwrap_or_default().as_ref());
     let mut title = format!("{directory} ({})", printable(app.branch_label()));
+    if let Some(distance) = app.snapshot.tree.distance {
+        title.push_str(&format!(" ↑{} ↓{}", distance.ahead, distance.behind));
+    }
     if app.scope == Scope::AllBranches {
         title.push_str(", all branches");
     }
@@ -126,7 +129,7 @@ fn file_line(entry: &FileEntry) -> Line<'static> {
     let checkbox = match entry.comparison {
         Comparison::IndexToWorkTree => "[ ] ",
         Comparison::HeadToIndex => "[x] ",
-        Comparison::Commit { .. } => "",
+        Comparison::Commit { .. } | Comparison::Between { .. } => "",
     };
     let mut path = printable_path(&entry.change.path);
     if let Some(original) = &entry.change.original_path {
@@ -177,6 +180,7 @@ fn diff_line(line: &DiffLine, first_column: usize, width: u16) -> Line<'static> 
         LineKind::Context => Style::new(),
         LineKind::Added => Style::new().fg(Color::Green),
         LineKind::Removed => Style::new().fg(Color::Red),
+        LineKind::ConflictMarker => Style::new().fg(Color::Yellow).bold(),
         LineKind::Note => Style::new().add_modifier(Modifier::DIM | Modifier::ITALIC),
     };
     let visible: String = line.text.chars().skip(first_column).take(width.into()).collect();
