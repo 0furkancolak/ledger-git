@@ -20,6 +20,7 @@ pub mod filter;
 pub mod history;
 mod hunk;
 pub mod remote;
+mod search_path;
 pub mod snapshot;
 pub mod stash;
 pub mod statistics;
@@ -78,7 +79,11 @@ impl fmt::Display for GitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::CannotStart => {
-                write!(f, "cannot start git; is it installed, and does the repository still exist?")
+                write!(
+                    f,
+                    "cannot start git; is it installed (on macOS: xcode-select --install), \
+                     and does the repository still exist?"
+                )
             }
             Self::Process(error) => write!(f, "git: {error}"),
             Self::Rejected(explanation) => write!(f, "{explanation}"),
@@ -217,7 +222,7 @@ impl Repository {
 
 fn command_in(directory: &Path) -> Command {
     let mut command = Command::new("git");
-    command.current_dir(directory).env("GIT_TERMINAL_PROMPT", "0");
+    command.current_dir(directory).env("PATH", search_path::for_git()).env("GIT_TERMINAL_PROMPT", "0");
     for variable in REDIRECTING_VARIABLES {
         command.env_remove(variable);
     }

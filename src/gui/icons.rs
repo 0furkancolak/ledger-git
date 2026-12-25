@@ -55,6 +55,10 @@ icons! {
     USER = "user",
 }
 
+/// The only picture with colours of its own.
+pub const LOGO: &str = "logo.svg";
+const LOGO_FILE: &[u8] = include_bytes!("../../assets/logo/logo.svg");
+
 /// What `gpui-component` calls the icon of the button that empties an input field.
 const CLOSE_OF_COMPONENTS: &str = "icons/close.svg";
 
@@ -62,6 +66,9 @@ pub struct Icons;
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if path == LOGO {
+            return Ok(Some(Cow::Borrowed(LOGO_FILE)));
+        }
         let path = if path == CLOSE_OF_COMPONENTS { CLOSE } else { path };
         let file = FILES.iter().find(|(name, _)| *name == path);
         Ok(file.map(|(_, content)| Cow::Borrowed(*content)))

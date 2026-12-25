@@ -1,8 +1,6 @@
 //! The state of the window: its input fields, its scroll positions, and the loop that keeps
 //! everything up to date.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
@@ -21,7 +19,7 @@ use crate::git::history::Commit;
 
 /// How soon a finished git command shows up.
 const BUSY_WAIT: Duration = Duration::from_millis(16);
-/// How soon a routine look at the repository or a termination signal is noticed.
+/// How soon a routine look at the repository is noticed.
 const IDLE_WAIT: Duration = Duration::from_millis(80);
 const NOTICE_TIME: Duration = Duration::from_secs(4);
 
@@ -109,7 +107,6 @@ pub struct MainView {
     pub focus: FocusHandle,
     shown: Shown,
     notice_since: Instant,
-    stop_requested: Arc<AtomicBool>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -127,12 +124,7 @@ struct Shown {
 }
 
 impl MainView {
-    pub fn new(
-        mut app: App,
-        stop_requested: Arc<AtomicBool>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
+    pub fn new(mut app: App, window: &mut Window, cx: &mut Context<Self>) -> Self {
         app.file_order = FileOrder::ByState;
         let mut pages = Pages::default();
         pages.open(Page::History, &mut app);
@@ -176,7 +168,6 @@ impl MainView {
             focus,
             shown: Shown::default(),
             notice_since: Instant::now(),
-            stop_requested,
             _subscriptions: subscriptions,
         }
     }
@@ -189,9 +180,6 @@ impl MainView {
             loop {
                 cx.background_executor().timer(wait).await;
                 let updated = view.update_in(cx, |view, window, cx| {
-                    if view.stop_requested.load(Ordering::Relaxed) {
-                        cx.quit();
-                    }
                     if view.app.advance() {
                         view.adjust(window, cx);
                     }

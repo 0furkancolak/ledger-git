@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- An open ledger. The line of a branch runs over its pages, and a second one leaves it. -->
+  <defs>
+    <linearGradient id="cover" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C96A17"/>
+      <stop offset="1" stop-color="#8F3F06"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#cover)"/>
+  <path d="M512 318 L204 268 V716 L512 776 L820 716 V268 Z" fill="#5E2A05"/>
+  <path d="M512 292 L222 240 V680 L512 740 Z" fill="#FCF4E3"/>
+  <path d="M512 292 L802 240 V680 L512 740 Z" fill="#F0DFC0"/>
+  <path d="M512 292 V740" stroke="#C9AE82" stroke-width="14"/>
+  <path d="M424 588 L512 438 L712 402" fill="none" stroke="#C2630F" stroke-width="44" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M312 566 L424 588 L600 588 L712 566" fill="none" stroke="#2A241C" stroke-width="44" stroke-linejoin="round"/>
+  <circle cx="312" cy="566" r="50" fill="#2A241C"/>
+  <circle cx="712" cy="566" r="50" fill="#2A241C"/>
+  <circle cx="712" cy="402" r="50" fill="#C2630F"/>
+</svg>

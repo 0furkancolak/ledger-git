@@ -14,7 +14,8 @@ Shows the history, changed files and diffs of the repository that contains PATH
 (default: the current directory), and lets you stage, unstage and commit.
 
 Options:
-      --gui      Open a window instead of the terminal screen
+      --gui      Open a window instead of the terminal screen. Outside of a repository
+                 it asks which one to open
   -h, --help     Show this help
   -V, --version  Show the version";
 
@@ -26,7 +27,11 @@ pub enum Interface {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Invocation {
-    Open { path: PathBuf, interface: Interface },
+    /// Without a path, the current directory is meant.
+    Open {
+        path: Option<PathBuf>,
+        interface: Interface,
+    },
     ShowHelp,
     ShowVersion,
 }
@@ -48,9 +53,12 @@ impl fmt::Display for ArgumentError {
 
 impl std::error::Error for ArgumentError {}
 
-pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation, ArgumentError> {
+pub fn parse(
+    arguments: impl IntoIterator<Item = OsString>,
+    default_interface: Interface,
+) -> Result<Invocation, ArgumentError> {
     let mut path = None;
-    let mut interface = Interface::Terminal;
+    let mut interface = default_interface;
     for argument in arguments {
         let text = argument.to_string_lossy();
         match text.as_ref() {
@@ -62,6 +70,5 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Invocation
             _ => path = Some(PathBuf::from(&argument)),
         }
     }
-    let path = path.unwrap_or_else(|| PathBuf::from("."));
     Ok(Invocation::Open { path, interface })
 }

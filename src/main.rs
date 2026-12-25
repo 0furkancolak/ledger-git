@@ -4,10 +4,10 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use ledger_git::cli::{self, Interface, Invocation};
-use ledger_git::terminal;
+use ledger_git::{opening, terminal};
 
 fn main() -> ExitCode {
-    let outcome = match cli::parse(std::env::args_os().skip(1)) {
+    let outcome = match cli::parse(std::env::args_os().skip(1), opening::default_interface()) {
         Ok(Invocation::ShowHelp) => {
             println!("{}", cli::HELP);
             Ok(())
@@ -16,8 +16,10 @@ fn main() -> ExitCode {
             println!("ledger-git {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        Ok(Invocation::Open { path, interface: Interface::Terminal }) => terminal::run(&path),
-        Ok(Invocation::Open { path, interface: Interface::Window }) => open_window(&path),
+        Ok(Invocation::Open { path, interface: Interface::Terminal }) => {
+            terminal::run(path.as_deref().unwrap_or(Path::new(".")))
+        }
+        Ok(Invocation::Open { path, interface: Interface::Window }) => open_window(path.as_deref()),
         Err(error) => Err(error.into()),
     };
 
@@ -32,12 +34,12 @@ fn main() -> ExitCode {
 }
 
 #[cfg(feature = "gui")]
-fn open_window(path: &Path) -> Result<(), Box<dyn Error>> {
+fn open_window(path: Option<&Path>) -> Result<(), Box<dyn Error>> {
     ledger_git::gui::run(path)
 }
 
 #[cfg(not(feature = "gui"))]
-fn open_window(_path: &Path) -> Result<(), Box<dyn Error>> {
+fn open_window(_path: Option<&Path>) -> Result<(), Box<dyn Error>> {
     Err("this program was built without the window; \
          install it with: cargo install --locked --path . --features gui"
         .into())

@@ -473,3 +473,10 @@ fn looking_around_neither_writes_nor_runs_configured_programs() {
     assert!(!test.file(".git/ran").exists());
     assert!(!test.file(".git/refs/notes").exists());
 }
+
+#[test]
+fn a_missing_git_is_explained() {
+    let missing = std::process::Command::new("/nowhere/git").spawn().unwrap_err();
+    let error = GitError::from(ledger_git::process::ProcessError::Io(missing));
+    assert!(error.to_string().contains("is it installed"));
+}
