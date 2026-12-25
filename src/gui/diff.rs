@@ -39,15 +39,7 @@ impl MainView {
         div()
             .px_4()
             .pb_3()
-            .child(
-                div()
-                    .h(px(8.0))
-                    .border_1()
-                    .border_t_0()
-                    .border_color(palette.border)
-                    .bg(palette.surface)
-                    .rounded_b(px(6.0)),
-            )
+            .child(div().h(px(8.0)).border_1().border_t_0().border_color(palette.border).bg(palette.surface))
             .into_any_element()
     }
 
