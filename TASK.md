@@ -23,6 +23,7 @@ Geçmiş, fark ve commit ekranı sunar (küçük Fork).
 - Create a branch from any commit with `git switch -c`. List, show, make and apply stashes, without drop or pop.
 - `git fetch` without ever asking for a password, showing the error of git, and the number of commits ahead and behind.
 - Filter commits by author, date and file, and search their content with `-S`.
+- Ready for a public release, which only the owner makes: logo, packages for macOS and Linux, licences, Turkish and English README. Started without a path outside of a repository, or by a double click on `ledger-git.app`, the window asks which repository to open. It finds git with the short `PATH` of the Finder. A window that cannot open is an error with exit code 1.
 - Still no amend, push, reset, rebase, discarding of changes, or forced switching.
 
 ## Done

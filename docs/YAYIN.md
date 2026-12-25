@@ -39,7 +39,8 @@ Bu dosyalar ve değerler repoya konmaz. İmzalama ve Apple onayı henüz gerçek
    ```
 
    Simgelerin lisansı ayrıca eklenir: `(printf "\n%080d\nIcons in assets/icons\n\n" 0 | tr 0 =; cat assets/icons/LICENSE) >> THIRD_PARTY_LICENSES.txt`
-3. Actions → Release → Run workflow ile paketleri etiketsiz deneyebilirsiniz.
-4. `v0.1.0` gibi, sürümle aynı adı taşıyan bir etiket gönderdiğinizde `Release` işi testleri macOS ve Linux'ta çalıştırır, paketleri ve `SHA256SUMS` dosyasını bir taslak sürüme ekler. Taslağı yalnızca siz görürsünüz ve elle yayınlarsınız.
+3. Logo değiştiyse `assets/logo/logo.svg` 16, 32, 64, 128, 256, 512 ve 1024 piksellik PNG'lere çevrilip `python3 packaging/macos/icns.py packaging/macos/icon.icns KLASÖR` ile simge dosyası yenilenir.
+4. Actions → Release → Run workflow ile paketleri etiketsiz deneyebilirsiniz.
+5. `v0.1.0` gibi, sürümle aynı adı taşıyan bir etiket gönderdiğinizde `Release` işi testleri macOS ve Linux'ta çalıştırır, paketleri ve `SHA256SUMS` dosyasını bir taslak sürüme ekler. Taslağı yalnızca siz görürsünüz ve elle yayınlarsınız.
 
 Özel repoda macOS dakikaları Linux'un on katı sayılır. Herkese açık repoda Actions ücretsizdir.

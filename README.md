@@ -1,4 +1,8 @@
+<img src="assets/logo/logo.svg" alt="ledger-git logosu: sayfalarında dallanan bir çizgi olan açık defter" width="128">
+
 # ledger-git
+
+[English](README.en.md)
 
 Terminalde ya da kendi penceresinde çalışan küçük bir git istemcisi. Commit geçmişini, değişen dosyaları ve renkli farkı gösterir. Dosyaları bütünüyle, parça parça veya satır satır stage edebilir, commit atabilir, geçmişi süzebilir, bir satırı kimin yazdığını görebilir, stash ve dal oluşturabilirsiniz.
 
@@ -8,9 +12,33 @@ Terminalde ya da kendi penceresinde çalışan küçük bir git istemcisi. Commi
 
 Programda push, reset, rebase, amend, değişiklik silme ve zorla dal geçişi yoktur. Çalışma dizinindeki dosyalarınızı yalnızca dal geçişi, yeni dal açma, stash oluşturma ve stash uygulama değiştirir. Git, kaydedilmemiş bir değişikliğin üzerine yazacak işlemi reddeder. Stash'ler programdan silinemez. Kendi kurduğunuz hook'lar da dosyalarınızı değiştirebilir.
 
+## Kurulum
+
+`git` 2.31 veya üstü gerekir. Program git 2.43 ile denendi.
+
+Hazır paketler [Releases](https://github.com/0furkancolak/ledger-git/releases) sayfasında durur ve pencereyi de içerir. İndirdiğiniz dosyayı aynı sayfadaki `SHA256SUMS` ile karşılaştırabilirsiniz.
+
+- **macOS (Apple Silicon):** `.zip` dosyasını açıp `ledger-git.app`'i Applications klasörüne taşıyabilirsiniz. Paket Apple tarafından onaylanmamışsa macOS ilk açılışı engeller. System Settings → Privacy & Security altındaki "Open Anyway" ile izin verebilirsiniz. macOS'ta git yoksa `xcode-select --install` ile kurabilirsiniz.
+- **Linux (x86_64):** `.tar.gz` dosyasını açıp içindeki `ledger-git` programını çalıştırabilirsiniz. Uygulama menüsünde görünmesi için programı `~/.local/bin`, paketteki `share` klasörünün içeriğini `~/.local/share` altına kopyalayabilirsiniz.
+
+`ledger-git.app` ve Linux'taki menü girdisi, hangi repoyu açacağını sorar. Klasörün yolunu yazabilir veya "Choose a folder…" ile seçebilirsiniz.
+
 ## Çalıştırma
 
-`git` 2.31 veya üstü gerekir. Program git 2.43 ile denendi. Terminal ekranı Rust 1.88 veya üstüyle derlenir:
+```sh
+ledger-git                  # bulunduğunuz dizindeki repo, terminalde
+ledger-git ~/projem         # başka bir repo
+ledger-git --gui ~/projem   # pencerede
+ledger-git --gui            # bulunduğunuz dizindeki repo, orada repo yoksa sorar
+ledger-git --help
+ledger-git --version
+```
+
+Hatada açıklama standart hata çıkışına yazılır ve çıkış kodu 1 olur.
+
+### Kaynaktan derleme
+
+Terminal ekranı Rust 1.88 veya üstüyle derlenir:
 
 ```sh
 cargo run --release              # bulunduğunuz dizindeki repo
@@ -129,6 +157,7 @@ Pencere bir defter gibi açılır. Zaman çizgisinde commit'ler günlere ayrıl�
 - Commit mesajı standart girdiden gider. Hook commit'i reddederse çıktısı gösterilir ve mesajınız kaybolmaz.
 - Bir birleştirme sürerken commit penceresi git'in hazırladığı mesajla (yorum satırları olmadan) açılır.
 - Geçmiş 200'lük sayfalarla, listede ilerledikçe yüklenir.
+- Git `PATH` içinde aranır. Finder'dan açılan bir uygulamaya kısa bir `PATH` verildiği için sonuna `/opt/homebrew/bin`, `/usr/local/bin` ve `/opt/local/bin` eklenir. Göreli dizinler çıkarılır, böylece bir reponun içindeki program git yerine çalıştırılamaz.
 - Git arka planda çalışır, aynı anda tek iş yürür. Bir stage sürerken başka dosyalarda bastığınız stage tuşları sıraya alınır. Okumalar 30 saniyeyle, fetch 5 dakikayla, diğer değişiklikler 10 dakikayla sınırlıdır. Pencerenin iş parçacığı git'i beklemez.
 - İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. Commit oluştuktan sonraki bir hook durdurulursa commit'in atıldığı yazılır. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner. Terminal penceresi kapanırsa program kendiliğinden sonlanır.
 - Gezinmek repoya yazmaz: `textconv` ve `fsmonitor` programları bu sırada çalıştırılmaz. Temizleme filtreleri (`filter.*.clean`, örneğin Git LFS) git'in karşılaştırması için gerekli olduğundan çalışabilir.
@@ -140,12 +169,13 @@ Pencere bir defter gibi açılır. Zaman çizgisinde commit'ler günlere ayrıl�
 | `src/process.rs` | Süreç çalıştırma, zaman ve boyut sınırı, iptal |
 | `src/git.rs`, `src/git/` | Git komutları ve çıktılarının okunması |
 | `src/app.rs`, `src/app/` | Terminalin ve pencerenin ortak durumu, tuşlar, dal grafiği, arka plan işleri |
+| `src/opening.rs` | Yol verilmeden açılış: uygulama olarak mı başladı, hangi repo açılacak |
 | `src/syntax.rs`, `src/syntax/` | Fark ve blame için sözdizimi renkleri |
 | `src/ui.rs`, `src/ui/` | Terminal ekranının çizimi |
 | `src/gui.rs`, `src/gui/` | Pencere (GPUI, yalnızca `gui` özelliğiyle) |
 | `src/terminal.rs` | Terminalin açılıp kapanması, olay döngüsü |
 
-Penceredeki simgeler [Lucide](https://lucide.dev) projesindendir ve programa gömülüdür. Lisansı `assets/icons/LICENSE` dosyasındadır.
+Programın logosu bu proje için çizildi. Penceredeki simgeler [Lucide](https://lucide.dev) projesindendir ve programa gömülüdür. Lisansı `assets/icons/LICENSE` dosyasındadır.
 
 Denetimler:
 
@@ -160,6 +190,8 @@ cargo test --locked --features gui
 ## Sınırlar
 
 - **macOS'ta denenmedi.** Linux'ta geliştirildi. Kod macOS (Apple Silicon) hedefi için `gui` ile ve `gui` olmadan yalnızca derleme denetiminden geçirildi. Pencere orada hiç açılmadı, `⌘` kısayolları ve menü denenmedi. Mac'te ilk derlemenin Metal gölgelendiricileri için Xcode komut satırı araçlarını isteyebileceğini hesaba katabilirsiniz.
+- `ledger-git.app` yalnızca Linux'ta, aynı klasör yapısı, kısa `PATH` ve `/` dizini ile denendi. Finder, macOS'un klasör seçme penceresi, imza ve Apple onayı denenmedi.
+- Linux'ta "Choose a folder…" masaüstünün dosya seçme hizmetini (xdg-desktop-portal) ister. Hizmet yoksa bunu yazar, yolu elle girebilirsiniz. Hizmetin olduğu bir masaüstünde denenmedi.
 - Pencere Linux'ta sanal bir X11 ekranında (Xvfb) ve yazılımla çizimle denendi. Wayland, gerçek ekran kartı ve sistem temasının kendiliğinden izlenmesi denenmedi.
 - Satır satır stage, stash, karşılaştırma, blame, istatistik, dal ve etiket oluşturma yalnızca penceredendir. Terminal ekranında süzgeçler, fetch ve ileri geri sayısı vardır.
 - Yeni, silinen ve sembolik bağ olan dosyalar satır satır stage edilemez. Çakışan dosyalar ve türü değişen dosyalar parçalanamaz. Parça stage edildiğinde dosyanın çalıştırma izni değişikliği stage edilmez.
@@ -167,7 +199,7 @@ cargo test --locked --features gui
 - Dal geçişi sürerken program kapatılırsa git durdurulur ve dosyaların bir kısmı değişmiş kalabilir.
 - Stash silme (`drop`, `pop`), tek dosyalık stash, amend, pull ve çakışma çözme yoktur. Çakışan dosya işaretleriyle gösterilir, düzenlemek için bir metin düzenleyici gerekir.
 - Fetch yerel bir bare repo ve parola isteyen yerel bir sunucuyla denendi. İnternetteki bir sunucu ve SSH denenmedi.
-- Son açılan repoların listesi yoktur. Bunun için kişisel dizin yollarını diskte saklamak gerekirdi, repo yolunu komut satırından verebilirsiniz.
+- Pencere açıkken başka bir repoya geçilemez, programı yeniden başlatmanız gerekir. Son açılan repoların listesi yoktur. Bunun için kişisel dizin yollarını diskte saklamak gerekirdi, repo yolunu komut satırından verebilirsiniz.
 - Fark metni harf harf değil, satır satır işaretlenir. Sözdizimi renkleri yaklaşıktır ve bilinen dillerle sınırlıdır.
 - Arama mesaj ve yazar için ayrı ayrı en yeni 1000 eşleşmeyi gösterir. Arama sonuçlarında dal grafiği çizilmez.
 - Dal grafiği yalnızca pencerede çizilir ve en çok 9 şerit gösterir. Tarihi ebeveyninden eski olan bir commit'in ebeveyn çizgisi çizilmeyebilir.
@@ -185,3 +217,7 @@ cargo test --locked --features gui
 - Hook'lar ve imzalama programı terminalden soru soramaz. Parolası bellekte tutulan ya da kendi penceresini açan bir imzalama aracı gerekir. İmzalı commit denenmedi.
 - Program `SIGKILL` ile öldürülürse o sırada süren git işlemi arkada kalabilir.
 - `GIT_DIR` ve `GIT_WORK_TREE` gibi değişkenler dikkate alınmaz, repo yalnızca verilen yoldan bulunur. Bare repo açılmaz.
+
+## Lisans
+
+[MIT](LICENSE). Programın içindeki açık kaynak kütüphanelerin ve simgelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Değişiklikler [CHANGELOG.md](CHANGELOG.md), güvenlik bildirimi [SECURITY.md](SECURITY.md) dosyasındadır.
