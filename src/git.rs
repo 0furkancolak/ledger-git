@@ -112,7 +112,7 @@ impl std::error::Error for GitError {}
 impl From<ProcessError> for GitError {
     fn from(error: ProcessError) -> Self {
         match error {
-            ProcessError::Io(error) if error.kind() == io::ErrorKind::NotFound => Self::CannotStart,
+            ProcessError::Io(error) if is_missing(error.kind()) => Self::CannotStart,
             other => Self::Process(other),
         }
     }
@@ -330,6 +330,11 @@ fn explain_failure(output: &Output) -> String {
         (None, Some(status)) => format!("git failed without an explanation ({status})"),
         (None, None) => "git was stopped".to_owned(),
     }
+}
+
+/// The program or the directory it should run in. Windows has an error of its own for the directory.
+fn is_missing(problem: io::ErrorKind) -> bool {
+    problem == io::ErrorKind::NotFound || cfg!(windows) && problem == io::ErrorKind::NotADirectory
 }
 
 #[cfg(unix)]

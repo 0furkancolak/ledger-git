@@ -13,13 +13,17 @@ use common::{TestRepository, is_running, recorded_pid, wait_until};
 use windows_sys::Win32::System::Console::{
     AllocConsole, CONSOLE_SCREEN_BUFFER_INFO, COORD, CTRL_BREAK_EVENT, ENABLE_LINE_INPUT,
     GenerateConsoleCtrlEvent, GetConsoleMode, GetConsoleScreenBufferInfo, INPUT_RECORD, INPUT_RECORD_0,
-    KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0, LEFT_CTRL_PRESSED, ReadConsoleOutputCharacterW,
-    WriteConsoleInputW,
+    KEY_EVENT, KEY_EVENT_RECORD, KEY_EVENT_RECORD_0, LEFT_CTRL_PRESSED, RIGHT_ALT_PRESSED,
+    ReadConsoleOutputCharacterW, WriteConsoleInputW,
 };
 use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
 
 const PROGRAM: &str = env!("CARGO_BIN_EXE_ledger-git");
 const NO_MODIFIER: u32 = 0;
+/// Enough for a character that is typed as it is.
+const NO_KEY: u16 = 0;
+const VK_TAB: u16 = 0x09;
+const VK_S: u16 = 0x53;
 
 /// The tests share one console.
 static CONSOLE: Mutex<()> = Mutex::new(());
@@ -49,20 +53,28 @@ impl Session {
     }
 
     fn type_text(&self, text: &str) {
-        text.chars().for_each(|character| self.press(character, NO_MODIFIER));
+        text.chars().for_each(|character| self.press(character, NO_KEY, NO_MODIFIER));
     }
 
-    fn press(&self, character: char, modifiers: u32) {
+    fn press_tab(&self) {
+        self.press('\t', VK_TAB, NO_MODIFIER);
+    }
+
+    fn press_ctrl_s(&self) {
+        self.press('\x13', VK_S, LEFT_CTRL_PRESSED);
+    }
+
+    fn press(&self, character: char, key: u16, modifiers: u32) {
         let unicode = character.encode_utf16(&mut [0; 2])[0];
-        let key = KEY_EVENT_RECORD {
+        let event = KEY_EVENT_RECORD {
             bKeyDown: 1,
             wRepeatCount: 1,
-            wVirtualKeyCode: 0,
+            wVirtualKeyCode: key,
             wVirtualScanCode: 0,
             uChar: KEY_EVENT_RECORD_0 { UnicodeChar: unicode },
             dwControlKeyState: modifiers,
         };
-        let record = INPUT_RECORD { EventType: KEY_EVENT as u16, Event: INPUT_RECORD_0 { KeyEvent: key } };
+        let record = INPUT_RECORD { EventType: KEY_EVENT as u16, Event: INPUT_RECORD_0 { KeyEvent: event } };
         let mut written = 0;
         // SAFETY: the pointers are valid during the call, and the handle belongs to an open file.
         let result = unsafe { WriteConsoleInputW(self.keyboard.as_raw_handle(), &record, 1, &mut written) };
@@ -135,8 +147,8 @@ fn commits_through_the_console_and_restores_it() {
     session.wait_for("Ctrl+S");
     session.type_text("Merhaba ");
     // Typed with AltGr.
-    session.press('@', LEFT_CTRL_PRESSED | windows_sys::Win32::System::Console::RIGHT_ALT_PRESSED);
-    session.press('\x13', LEFT_CTRL_PRESSED);
+    session.press('@', NO_KEY, LEFT_CTRL_PRESSED | RIGHT_ALT_PRESSED);
+    session.press_ctrl_s();
     session.wait_for("Committed");
     session.type_text("q");
     assert!(session.wait_for_exit().success());
@@ -155,7 +167,7 @@ fn ctrl_break_stops_git_with_its_hook_and_restores_the_console() {
     session.type_text("c");
     session.wait_for("Ctrl+S");
     session.type_text("Message");
-    session.press('\x13', LEFT_CTRL_PRESSED);
+    session.press_ctrl_s();
     let pid_file = test.file(".git/pid");
     wait_until("the hook runs", || recorded_pid(&pid_file).is_some());
     session.press_ctrl_break();
@@ -175,7 +187,7 @@ fn a_stopped_git_removes_its_lock() {
     test.write("slow.txt", "x\n");
     let mut session = Session::start(&test);
     session.wait_for("slow.txt");
-    session.type_text("\t");
+    session.press_tab();
     session.type_text("s");
     wait_until("git stages the file", || test.file(".git/started").exists());
     assert!(test.file(".git/index.lock").exists());

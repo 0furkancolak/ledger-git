@@ -82,9 +82,15 @@ fn windows_line_endings_are_kept() {
     assert_hunks_can_be_moved("f", "\r\n");
 }
 
+#[cfg(unix)]
+const AWKWARD_NAMES: [&str; 5] =
+    ["şarkı sözü.txt", "with \"quotes\" and \\", "tab\tand\nline break", "-", " a/b/ c "];
+#[cfg(windows)]
+const AWKWARD_NAMES: [&str; 4] = ["şarkı sözü.txt", "with 'quotes' and %PATH%", "-", " a/b/ c"];
+
 #[test]
 fn awkward_names_are_no_problem() {
-    for path in ["şarkı sözü.txt", "with \"quotes\" and \\", "tab\tand\nline break", "-", " a/b/ c "] {
+    for path in AWKWARD_NAMES {
         assert_hunks_can_be_moved(path, "\n");
     }
 }
