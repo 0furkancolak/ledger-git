@@ -1,4 +1,4 @@
-<img src="assets/logo/logo.svg" alt="ledger-git logosu: sayfalarında dallanan bir çizgi olan açık defter" width="128">
+<img src="assets/logo/logo.svg" alt="ledger-git logosu: git dalı" width="128">
 
 # ledger-git
 

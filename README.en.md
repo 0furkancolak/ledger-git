@@ -1,4 +1,4 @@
-<img src="assets/logo/logo.svg" alt="Logo of ledger-git: an open book with a branching line on its pages" width="128">
+<img src="assets/logo/logo.svg" alt="Logo of ledger-git: a git branch" width="128">
 
 # ledger-git
 
