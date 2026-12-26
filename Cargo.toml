@@ -9,7 +9,7 @@ readme = "README.md"
 keywords = ["git", "tui", "gui", "diff", "client"]
 categories = ["command-line-utilities", "development-tools"]
 publish = false
-description = "Small git client: time line, coloured diff, staging down to single lines, search, stash and commit"
+description = "Small git client: history, coloured diff, staging down to single lines, search, stash and commit"
 
 [features]
 # The window. It needs a newer compiler than the terminal program: stable Rust 1.101 or later.
