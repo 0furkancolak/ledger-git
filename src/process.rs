@@ -100,8 +100,8 @@ pub fn run(command: &mut Command, request: Request, cancel: &CancelToken) -> Res
         return Err(ProcessError::Cancelled);
     }
     let stdin = if request.stdin.is_some() { Stdio::piped() } else { Stdio::null() };
-    let mut child =
-        detach_from_terminal(command).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+    detach_from_terminal(command).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = spawn(command)?;
 
     feed_stdin(&mut child, request.stdin);
     let stdout = Capture::start(child.stdout.take(), request.output_limit, request.overflow);
@@ -122,6 +122,14 @@ fn detach_from_terminal(command: &mut Command) -> &mut Command {
     // SAFETY: the closure runs between fork and exec, where only async-signal-safe calls are
     // allowed. It makes a single `setsid` system call and does not allocate.
     unsafe { command.pre_exec(|| Ok(rustix::process::setsid().map(drop)?)) }
+}
+
+/// macOS cannot create a pipe that is closed on exec from the start. Another process that is
+/// started in between inherits it, and the output would only end when both have ended.
+fn spawn(command: &mut Command) -> io::Result<Child> {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+    command.spawn()
 }
 
 fn feed_stdin(child: &mut Child, input: Option<Vec<u8>>) {

@@ -133,3 +133,28 @@ fn a_missing_program_is_an_error() {
     let result = run(&mut Command::new("no-such-program-here"), request(LONG), &CancelToken::default());
     assert!(matches!(result, Err(ProcessError::Io(error)) if error.kind() == io::ErrorKind::NotFound));
 }
+
+/// macOS cannot open a pipe that is closed on exec from the start. A process started in between
+/// by another thread would hold it open, and the output would seem to have no end.
+#[test]
+fn processes_started_at_the_same_time_do_not_share_their_pipes() {
+    const THREADS: usize = 8;
+    const RUNS: usize = 40;
+    let run_all = |seconds: &str| {
+        for _ in 0..RUNS {
+            let output =
+                run(Command::new("sleep").arg(seconds), request(LONG), &CancelToken::default()).unwrap();
+            assert_eq!(output.stdout_completeness, Completeness::Complete);
+        }
+    };
+    thread::scope(|scope| {
+        for _ in 0..THREADS {
+            scope.spawn(|| run_all("0"));
+        }
+        let lasting = || run(Command::new("sleep").arg("2"), request(LONG), &CancelToken::default()).unwrap();
+        for _ in 0..THREADS * 4 {
+            scope.spawn(lasting);
+            thread::sleep(POLL_INTERVAL);
+        }
+    });
+}
