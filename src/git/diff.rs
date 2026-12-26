@@ -324,11 +324,11 @@ fn excluded_contents(path: &Path) -> OsString {
         }
         escaped.push(*byte);
     }
-    pathspec(b":(exclude,glob)", &path_from_bytes(&escaped), b"/**")
+    pathspec(b":(exclude,glob)", &super::path_from_bytes(&escaped), b"/**")
 }
 
 fn pathspec(magic: &[u8], path: &Path, suffix: &[u8]) -> OsString {
-    path_from_bytes(&[magic, path.as_os_str().as_encoded_bytes(), suffix].concat()).into_os_string()
+    super::path_from_bytes(&[magic, path.as_os_str().as_encoded_bytes(), suffix].concat()).into_os_string()
 }
 
 fn read_diff(command: &mut Command, cancel: &CancelToken) -> Result<Diff, GitError> {

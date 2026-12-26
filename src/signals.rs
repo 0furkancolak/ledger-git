@@ -35,8 +35,10 @@ pub fn watch() -> io::Result<Arc<AtomicBool>> {
         if let Some(stop_requested) = STOP_REQUESTED.get() {
             stop_requested.store(true, Ordering::Relaxed);
         }
-        while !matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
-            thread::park();
+        if !matches!(event, CTRL_C_EVENT | CTRL_BREAK_EVENT) {
+            loop {
+                thread::park();
+            }
         }
         HANDLED
     }
