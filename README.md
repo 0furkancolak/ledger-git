@@ -6,22 +6,22 @@
 
 Terminalde ya da kendi penceresinde çalışan küçük bir git istemcisi. Commit geçmişini, değişen dosyaları ve renkli farkı gösterir. Dosyaları bütünüyle, parça parça veya satır satır stage edebilir, commit atabilir, geçmişi süzebilir, bir satırı kimin yazdığını görebilir, stash ve dal oluşturabilirsiniz.
 
-![Pencere, açık tema: günlere ayrılmış, dal şeritli zaman çizgisi ve satırında açılmış bir commit](docs/ekran.png)
+![Pencere, açık renkler: solda dallar ve etiketler, üstte commit listesi, altta seçili commit, dosyaları ve farkı](docs/ekran.png)
 
-![Pencere, koyu tema: commit taslağı, altında iki sütunlu fark](docs/ekran-koyu.png)
+![Pencere, koyu renkler: stage edilmemiş ve edilmiş dosyalar, commit mesajı ve seçili dosyanın farkı](docs/ekran-koyu.png)
 
 Programda push, reset, rebase, amend, değişiklik silme ve zorla dal geçişi yoktur. Çalışma dizinindeki dosyalarınızı yalnızca dal geçişi, yeni dal açma, stash oluşturma ve stash uygulama değiştirir. Git, kaydedilmemiş bir değişikliğin üzerine yazacak işlemi reddeder. Stash'ler programdan silinemez. Kendi kurduğunuz hook'lar da dosyalarınızı değiştirebilir.
 
 ## Kurulum
 
-`git` 2.31 veya üstü gerekir. Program git 2.43 ile denendi.
+`git` 2.31 veya üstü gerekir. Program git 2.43 ve 2.55 ile denendi.
 
 Hazır paketler [Releases](https://github.com/0furkancolak/ledger-git/releases) sayfasında durur ve pencereyi de içerir. İndirdiğiniz dosyayı aynı sayfadaki `SHA256SUMS` ile karşılaştırabilirsiniz.
 
 - **macOS (Apple Silicon):** `.zip` dosyasını açıp `ledger-git.app`'i Applications klasörüne taşıyabilirsiniz. Paket Apple tarafından onaylanmamışsa macOS ilk açılışı engeller. System Settings → Privacy & Security altındaki "Open Anyway" ile izin verebilirsiniz. macOS'ta git yoksa `xcode-select --install` ile kurabilirsiniz.
 - **Linux (x86_64):** `.tar.gz` dosyasını açıp içindeki `ledger-git` programını çalıştırabilirsiniz. Uygulama menüsünde görünmesi için programı `~/.local/bin`, paketteki `share` klasörünün içeriğini `~/.local/share` altına kopyalayabilirsiniz.
 
-`ledger-git.app` ve Linux'taki menü girdisi, hangi repoyu açacağını sorar. Klasörün yolunu yazabilir veya "Choose a folder…" ile seçebilirsiniz.
+`ledger-git.app` ve Linux'taki menü girdisi, hangi repoyu açacağını sorar. Klasörün yolunu yazabilir veya "Choose a folder" düğmesiyle seçebilirsiniz.
 
 ## Çalıştırma
 
@@ -117,30 +117,34 @@ Boşluk içeren değerleri tırnak içine alabilirsiniz.
 
 ### Pencere
 
-Pencere bir defter gibi açılır. Zaman çizgisinde commit'ler günlere ayrılır, dallar renkli şeritler, yazarlar baş harfli yuvarlaklardır. Bir commit'e tıklayınca bulunduğu satırda açılır: mesajı, dosyaları ve farkı aynı akışta görünür.
+Üstteki çubukta reponun adı, bulunulan dal ve dört sayfa vardır: Changes, History, Stashes, Statistics. History sayfasında solda dallar ve etiketler, sağda commit listesi durur. Seçilen commit'in mesajı, dosyaları ve farkı listenin altında görünür. En alttaki satır repo yolunu ve süren işi yazar.
 
-`Ctrl+K` (macOS'ta `⌘K`) komut paletini açar. Bütün işlere, dallara ve etiketlere adının birkaç harfini yazarak ulaşabilirsiniz. Yukarıdaki tuşlar pencerede de geçerlidir, farkları:
+`Ctrl+K` (macOS'ta `⌘K`) komut listesini açar. Bütün işlere, dallara ve etiketlere adının birkaç harfini yazarak ulaşabilirsiniz. Yukarıdaki tuşlar pencerede de geçerlidir, farkları:
 
 | Tuş | İş |
 | --- | --- |
-| `1` `2` `3` `4` | Taslak, zaman çizgisi, stash'ler, istatistikler |
-| `Enter` | Seçili commit'i veya dosyayı açar, kapatır |
+| `1` `2` `3` `4` | Değişiklikler, geçmiş, stash'ler, istatistikler. `Ctrl` ile de çalışır |
+| `Enter` | Commit listesinden dosyalara, dosyalardan farka geçer |
 | `Esc` | Bir adım geri gider veya çalışan işi iptal eder |
-| `c` | Taslağa geçer. `Ctrl+S` veya `Ctrl+Enter` commit atar |
-| `b` | Paleti dal geçişi için açar |
+| `c` | Commit mesajına geçer. `Ctrl+S` veya `Ctrl+Enter` commit atar |
+| `b` | Komut listesini dal geçişi için açar |
 | `v` | Farkı bir veya iki sütunda gösterir |
 | `t` | Açık ve koyu tema arasında geçer |
 | `Shift` ile tıklama | Seçili commit ile tıklananı karşılaştırır |
 | `Ctrl+C` | İşaretli fark satırlarını kopyalar |
 | `Ctrl+F` | Aramayı açar |
+| `Ctrl+R` | Repoyu yeniden okur |
 | `Ctrl+Q`, `Ctrl+W` | Çıkar ve süren git işlemini durdurur |
 
-- **Taslak:** Üstte commit mesajı, altında "Not staged" ve "Staged" diye gruplanmış dosyalar durur. Parçaları "Stage hunk" ile, tek satırı başındaki `+` veya `-` işaretine tıklayarak, birkaç satırı fareyle işaretleyip `s` veya `u` ile stage ya da unstage edebilirsiniz.
-- **Commit düğmeleri:** "Branch" o commit'ten yeni dal açar ve ona geçer, "Tag" etiketler, "Compare" karşılaştırmanın ilk ucunu seçer, "Copy id" kimliği kopyalar.
-- **Dosya düğmeleri:** "History" dosyanın geçmişini, "Blame" her satırı yazan commit'i gösterir. Blame'de bir satıra tıklamak o commit'i açar.
+macOS'ta `Ctrl` yerine `⌘` kullanabilirsiniz. Aynı işler menü çubuğunda da durur.
+
+- **Değişiklikler:** Solda "Not staged" ve "Staged" diye gruplanmış dosyalar, altında commit mesajı, sağda seçili dosyanın farkı durur. Çakışan dosyada iki tarafın ne yaptığı farkın üstünde yazar. Parçaları "Stage hunk" ile, tek satırı başındaki `+` veya `-` işaretine tıklayarak, birkaç satırı fareyle işaretleyip `s` veya `u` ile stage ya da unstage edebilirsiniz.
+- **Commit düğmeleri:** "New branch" o commit'ten yeni dal açar ve ona geçer, "New tag" etiketler, "Compare" karşılaştırmanın ilk ucunu seçer, "Copy id" kimliği kopyalar.
+- **Dosya düğmeleri:** "File history" dosyanın geçmişini, "Blame" her satırı yazan commit'i gösterir. Blame'de bir satıra tıklamak o commit'i açar.
 - **Stash'ler:** İçerikleri diğer farklar gibi görünür. Uygulamak stash'i silmez, stage durumunu geri getirmez.
 - **İstatistikler:** Commit, yazar ve dosya sayıları, son 53 haftanın günlük commit takvimi ve en etkin yazarlar.
-- Tema başlangıçta sisteme uyar. Dar pencerede fark tek sütuna iner.
+- Eklenen satırlar `+`, silinenler `-` işareti ve renkle ayrılır.
+- Açık veya koyu renkler başlangıçta sisteme uyar. Dar pencerede dal listesi gizlenir ve fark tek sütuna iner.
 
 ## Nasıl çalışır
 
@@ -189,10 +193,11 @@ cargo test --locked --features gui
 
 ## Sınırlar
 
-- **macOS'ta denenmedi.** Linux'ta geliştirildi. Kod macOS (Apple Silicon) hedefi için `gui` ile ve `gui` olmadan yalnızca derleme denetiminden geçirildi. Pencere orada hiç açılmadı, `⌘` kısayolları ve menü denenmedi. Mac'te ilk derlemenin Metal gölgelendiricileri için Xcode komut satırı araçlarını isteyebileceğini hesaba katabilirsiniz.
-- `ledger-git.app` yalnızca Linux'ta, aynı klasör yapısı, kısa `PATH` ve `/` dizini ile denendi. Finder, macOS'un klasör seçme penceresi, imza ve Apple onayı denenmedi.
-- Linux'ta "Choose a folder…" masaüstünün dosya seçme hizmetini (xdg-desktop-portal) ister. Hizmet yoksa bunu yazar, yolu elle girebilirsiniz. Hizmetin olduğu bir masaüstünde denenmedi.
-- Pencere Linux'ta sanal bir X11 ekranında (Xvfb) ve yazılımla çizimle denendi. Wayland, gerçek ekran kartı ve sistem temasının kendiliğinden izlenmesi denenmedi.
+- **macOS'ta denenenler** (macOS 27.3, Apple M4, git 2.55): Testlerin tamamı ve terminal ekranı. Boşluk, Türkçe harf ve ayrık Unicode (NFD) içeren adlar, program açıkken dışarıdan değişen dosya, 30.000 commit'lik repo, 400.000 satırlık fark, ikili dosya, çakışma, dalsız HEAD, ek çalışma dizini, alt modül, reddeden hook, boş repo ve repo olmayan klasör denendi. `Ctrl+C`, `SIGTERM` ve kapanan terminalden sonra git süreci veya `index.lock` kalmadığı denetlendi. Pencerede açık ve koyu renkler, Retina ekran, küçük boyut, klasör seçme penceresinin açılıp iptal edilmesi, menü çubuğu, `⌘` kısayolları ve kapanış denendi.
+- **macOS'ta denenmeyenler:** `ledger-git.app` paketinin kurulumu, imzası, Apple onayı ve Finder'dan açılışı, klasör seçme penceresinde bir klasörün seçilmesi, fareyle tıklama ve satır işaretleme, git'in hiç kurulu olmadığı bir Mac, Intel işlemcili Mac ve daha eski macOS sürümleri. Uygulama paketi yalnızca Linux'ta, aynı klasör yapısı, kısa `PATH` ve `/` dizini ile denendi.
+- Git'in açıklamaları sistem dilinde gelir, pencerenin geri kalanı İngilizcedir.
+- Linux'ta "Choose a folder" masaüstünün dosya seçme hizmetini (xdg-desktop-portal) ister. Hizmet yoksa bunu yazar, yolu elle girebilirsiniz. Hizmetin olduğu bir masaüstünde denenmedi.
+- Pencerenin önceki görünümü Linux'ta sanal bir X11 ekranında (Xvfb) ve yazılımla çizimle denendi. Bugünkü görünüm orada henüz denenmedi. Wayland, gerçek ekran kartı ve sistem temasının kendiliğinden izlenmesi denenmedi.
 - Satır satır stage, stash, karşılaştırma, blame, istatistik, dal ve etiket oluşturma yalnızca penceredendir. Terminal ekranında süzgeçler, fetch ve ileri geri sayısı vardır.
 - Yeni, silinen ve sembolik bağ olan dosyalar satır satır stage edilemez. Çakışan dosyalar ve türü değişen dosyalar parçalanamaz. Parça stage edildiğinde dosyanın çalıştırma izni değişikliği stage edilmez.
 - Dal ve etiket silme, uzak dalı izleyen yerel dal açma yoktur. Bir uzak dalın commit'inden yeni dal açabilirsiniz.

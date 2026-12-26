@@ -6,7 +6,7 @@
 
 A small git client that works in the terminal or in its own window. It shows the history, the changed files and coloured diffs. You can stage files, hunks and single lines, commit, search the history, see who wrote a line, and create branches, tags and stashes.
 
-![The window: a time line grouped by days, with a commit opened in its row](docs/ekran.png)
+![The window: branches and tags on the left, the commits, and below them the selected commit with its files and diff](docs/ekran.png)
 
 It has no push, reset, rebase, amend, discarding of changes or forced switching. Your files change only when you switch or create a branch, or make or apply a stash. Git refuses whatever would overwrite unsaved changes. Your own hooks may change files too.
 
@@ -37,13 +37,14 @@ ledger-git --gui ~/project  # in a window
 ledger-git --gui            # asks for a repository when there is none here
 ```
 
-- `?` lists the keys. In the window, `Ctrl+K` (`⌘K` on macOS) opens a palette with every command.
+- `?` lists the keys. In the window, `Ctrl+K` (`⌘K` on macOS) opens a list with every command.
 - `/` searches messages, authors and ids. Filters can be combined: `author:ada since:30d file:src/main.rs code:"fn main"`.
 - In the window, a click on `+` or `-` stages or unstages that line.
 
 ## Limits
 
-- **It has never been run on macOS.** It was developed on Linux and only compiled for macOS. Wayland, a real graphics card, a real remote server, SSH and signed commits were not tried either.
+- Tried on macOS 27.3 (Apple M4): all tests, the terminal screen and the window. The packaged `ledger-git.app`, choosing a folder in the folder dialog, clicking and marking lines with the mouse, a Mac without git, Intel Macs and older versions of macOS were not tried.
+- The window in its present look has not been tried on Linux. Wayland, a real remote server, SSH and signed commits were not tried at all.
 - Staging of single lines, stashes, blame, comparison, statistics, and creating branches and tags are only in the window.
 - There is no pull, no conflict editor, and no deleting of branches, tags or stashes.
 - The interface is in English. The [Turkish README](README.md) describes the details and all limits.

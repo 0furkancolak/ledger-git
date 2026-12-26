@@ -9,5 +9,5 @@ The first version.
 - Search by text, author, date, file and content. File history and blame.
 - Branches: a graph, switching, and creating one from any commit. Tags.
 - Stashes can be made, shown and applied. `git fetch`, with the number of commits ahead and behind.
-- Comparison of two commits, conflicts with their markers, statistics.
+- Comparison of two commits, conflicts with their reason and markers, statistics.
 - An application for macOS and a menu entry for Linux, which ask for the repository to open.
