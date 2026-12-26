@@ -5,7 +5,7 @@
     <key>CFBundleIdentifier</key>
     <string>io.github.0furkancolak.ledger-git</string>
     <key>CFBundleName</key>
-    <string>ledger-git</string>
+    <string>Ledger Git</string>
     <key>CFBundleExecutable</key>
     <string>ledger-git</string>
     <key>CFBundleIconFile</key>

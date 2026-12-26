@@ -29,6 +29,8 @@ scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
 scoop install ledger-git
 ```
 
+Kurulum dosyaları [son sürümün sayfasında](https://github.com/0furkancolak/ledger-git/releases/latest): Mac için `.dmg`, Windows için `-setup.exe`, Debian ve Ubuntu için `.deb`. Windows dosyası imzasız olduğu için ilk açılışta uyarı çıkar.
+
 `git` 2.31 veya üstü gerekir. Program git 2.43 ve 2.55 ile denendi.
 
 Hazır paketler [Releases](https://github.com/0furkancolak/ledger-git/releases) sayfasında durur ve pencereyi de içerir. İndirdiğiniz dosyayı aynı sayfadaki `SHA256SUMS` ile karşılaştırabilirsiniz.
@@ -243,4 +245,4 @@ cargo test --locked --features gui
 
 ## Lisans
 
-[MIT](LICENSE). Programın içindeki açık kaynak kütüphanelerin ve simgelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Değişiklikler [CHANGELOG.md](CHANGELOG.md), güvenlik bildirimi [SECURITY.md](SECURITY.md) dosyasındadır.
+[Apache-2.0](LICENSE). Programın içindeki açık kaynak kütüphanelerin ve simgelerin lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Değişiklikler [CHANGELOG.md](CHANGELOG.md), güvenlik bildirimi [SECURITY.md](SECURITY.md) dosyasındadır.

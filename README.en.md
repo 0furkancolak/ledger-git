@@ -27,6 +27,8 @@ scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
 scoop install ledger-git
 ```
 
+Installers are on [the page of the latest release](https://github.com/0furkancolak/ledger-git/releases/latest): `.dmg` for Mac, `-setup.exe` for Windows, `.deb` for Debian and Ubuntu. The Windows file is not signed, so Windows warns when it is opened.
+
 You need `git` 2.31 or later.
 
 Packages are on the [Releases](https://github.com/0furkancolak/ledger-git/releases) page.
@@ -68,4 +70,4 @@ ledger-git --gui            # asks for a repository when there is none here
 
 ## Licence
 
-[MIT](LICENSE). The licences of the included libraries and icons are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+[Apache-2.0](LICENSE). The licences of the included libraries and icons are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
