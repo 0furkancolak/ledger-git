@@ -168,12 +168,53 @@ impl ChangeKind {
     }
 }
 
+/// What the two sides of a merge did to a file, so that git could not decide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Conflict {
+    BothChanged,
+    BothAdded,
+    BothDeleted,
+    AddedByUs,
+    AddedByThem,
+    DeletedByUs,
+    DeletedByThem,
+}
+
+impl Conflict {
+    /// The two letters of a `git status` record.
+    fn from_status_letters(letters: &[u8]) -> Option<Self> {
+        match letters {
+            b"UU" => Some(Self::BothChanged),
+            b"AA" => Some(Self::BothAdded),
+            b"DD" => Some(Self::BothDeleted),
+            b"AU" => Some(Self::AddedByUs),
+            b"UA" => Some(Self::AddedByThem),
+            b"DU" => Some(Self::DeletedByUs),
+            b"UD" => Some(Self::DeletedByThem),
+            _ => None,
+        }
+    }
+
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::BothChanged => "both sides changed the same part of this file",
+            Self::BothAdded => "both sides added this file with different content",
+            Self::BothDeleted => "both sides removed or renamed this file",
+            Self::AddedByUs => "only your side has this file",
+            Self::AddedByThem => "only the other side has this file",
+            Self::DeletedByUs => "your side deleted this file and the other side changed it",
+            Self::DeletedByThem => "the other side deleted this file and your side changed it",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileChange {
     pub path: PathBuf,
     /// Where a renamed or copied file came from.
     pub original_path: Option<PathBuf>,
     pub kind: ChangeKind,
+    pub conflict: Option<Conflict>,
 }
 
 impl FileChange {

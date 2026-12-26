@@ -196,7 +196,7 @@ fn parse_files(output: &[u8]) -> Result<Vec<FileChange>, GitError> {
             false => None,
         };
         let path = path_from_bytes(fields.next().ok_or(MALFORMED)?);
-        files.push(FileChange { path, original_path, kind });
+        files.push(FileChange { path, original_path, kind, conflict: None });
     }
     Ok(files)
 }

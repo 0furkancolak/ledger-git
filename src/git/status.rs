@@ -5,7 +5,7 @@ use std::io::Read;
 
 use super::remote::Distance;
 use super::{
-    ChangeKind, FileChange, GitError, MESSAGE_LIMIT, Repository, nul_terminated, path_from_bytes,
+    ChangeKind, Conflict, FileChange, GitError, MESSAGE_LIMIT, Repository, nul_terminated, path_from_bytes,
     read_converted, read_list,
 };
 use crate::process::CancelToken;
@@ -82,7 +82,9 @@ pub(super) fn parse(output: &[u8]) -> Result<WorkingTree, GitError> {
             }
             b"u " => {
                 let path = last_field(record, CONFLICT_FIELDS)?;
-                tree.unstaged.push(change(ChangeKind::Conflicted, path, None));
+                let letters = record.split(|byte| *byte == b' ').nth(1).unwrap_or_default();
+                let conflict = Some(Conflict::from_status_letters(letters).ok_or(MALFORMED)?);
+                tree.unstaged.push(FileChange { conflict, ..change(ChangeKind::Conflicted, path, None) });
             }
             b"? " => tree.unstaged.push(change(ChangeKind::Untracked, rest, None)),
             b"! " => {}
@@ -141,5 +143,5 @@ fn last_field(record: &[u8], field_count: usize) -> Result<&[u8], GitError> {
 
 fn change(kind: ChangeKind, path: &[u8], original: Option<&[u8]>) -> FileChange {
     let original_path = original.filter(|_| kind.has_original_path()).map(path_from_bytes);
-    FileChange { path: path_from_bytes(path), original_path, kind }
+    FileChange { path: path_from_bytes(path), original_path, kind, conflict: None }
 }

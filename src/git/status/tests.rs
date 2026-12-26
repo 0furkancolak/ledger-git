@@ -62,3 +62,21 @@ fn malformed_records_are_errors() {
         assert!(parse(output.as_bytes()).is_err(), "{output:?} was accepted");
     }
 }
+
+#[test]
+fn a_conflict_says_what_the_two_sides_did() {
+    let known = [
+        ("UU", Conflict::BothChanged),
+        ("AA", Conflict::BothAdded),
+        ("DD", Conflict::BothDeleted),
+        ("AU", Conflict::AddedByUs),
+        ("UA", Conflict::AddedByThem),
+        ("DU", Conflict::DeletedByUs),
+        ("UD", Conflict::DeletedByThem),
+    ];
+    for (letters, conflict) in known {
+        let tree = parse(format!("u {letters} N... 1 2 3 4 a b c file\0").as_bytes()).unwrap();
+        assert_eq!(tree.unstaged[0].conflict, Some(conflict));
+    }
+    assert!(parse(b"u MM N... 1 2 3 4 a b c file\0").is_err());
+}
