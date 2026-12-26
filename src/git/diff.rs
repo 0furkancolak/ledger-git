@@ -1,6 +1,6 @@
 //! Diffs as classified lines, ready to be coloured.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::ops::Deref;
 use std::path::Path;
 use std::process::Command;
