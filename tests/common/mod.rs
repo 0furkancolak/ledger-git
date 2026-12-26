@@ -43,6 +43,8 @@ impl TestRepository {
             ("commit.gpgsign", "false"),
             ("core.hooksPath", ".git/hooks"),
             ("core.excludesFile", "/dev/null"),
+            // Git for Windows changes the ends of lines otherwise.
+            ("core.autocrlf", "false"),
         ] {
             repository.git(["config", name, value]);
         }
