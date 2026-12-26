@@ -8,15 +8,26 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Once;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use ledger_git::git::Repository;
+use ledger_git::process::{self, CancelToken, Output, Overflow, Request};
 use tempfile::TempDir;
 
 pub mod screen;
 
 const PATIENCE: Duration = Duration::from_secs(30);
+const LARGEST_OUTPUT: usize = 64 * 1024 * 1024;
+
+/// Some tests expect words of git, which on macOS follow the language of the system.
+fn make_git_speak_english() {
+    static ONCE: Once = Once::new();
+    // SAFETY: the tests read and write the environment only through the standard library, which
+    // has a lock for it.
+    ONCE.call_once(|| unsafe { std::env::set_var("LANGUAGE", "en") });
+}
 
 pub struct TestRepository {
     directory: TempDir,
@@ -24,6 +35,7 @@ pub struct TestRepository {
 
 impl TestRepository {
     pub fn empty() -> Self {
+        make_git_speak_english();
         let repository = Self { directory: tempfile::tempdir().unwrap() };
         repository.git(["init", "--quiet", "--initial-branch=main"]);
         for (name, value) in [
@@ -67,15 +79,23 @@ impl TestRepository {
     }
 
     pub fn git<S: AsRef<OsStr>>(&self, arguments: impl IntoIterator<Item = S>) -> String {
-        let output = Command::new("git").current_dir(self.path()).args(arguments).output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let output = self.run_git(arguments);
+        assert!(output.status.unwrap().success(), "{}", String::from_utf8_lossy(&output.stderr));
         String::from_utf8(output.stdout).unwrap()
     }
 
     /// For a command that is expected to fail, such as a merge with a conflict.
     pub fn git_fails<S: AsRef<OsStr>>(&self, arguments: impl IntoIterator<Item = S>) {
-        let output = Command::new("git").current_dir(self.path()).args(arguments).output().unwrap();
-        assert!(!output.status.success());
+        assert!(!self.run_git(arguments).status.unwrap().success());
+    }
+
+    /// Starts git the way the program does, so that neither inherits the pipes of the other.
+    fn run_git<S: AsRef<OsStr>>(&self, arguments: impl IntoIterator<Item = S>) -> Output {
+        let mut command = Command::new("git");
+        command.current_dir(self.path()).args(arguments);
+        let overflow = Overflow::StopProcess;
+        let request = Request { stdin: None, timeout: PATIENCE, output_limit: LARGEST_OUTPUT, overflow };
+        process::run(&mut command, request, &CancelToken::default()).unwrap()
     }
 
     pub fn commit_count(&self) -> usize {
