@@ -22,10 +22,8 @@ icons! {
     BLAME = "file-user",
     BRANCH = "git-branch",
     CHECK = "check",
-    CLEAN = "circle-check",
     CLOCK = "clock",
     CLOSE = "x",
-    COLLAPSED = "chevron-right",
     COLUMNS = "columns-2",
     COMMIT = "git-commit-horizontal",
     COMPARE = "git-compare",
@@ -33,17 +31,13 @@ icons! {
     DARK = "moon",
     DIFF = "file-diff",
     DRAFT = "pen-line",
-    EXPANDED = "chevron-down",
     FETCH = "cloud-download",
     FILE = "file",
     FILE_HISTORY = "file-clock",
     HISTORY = "history",
-    INFO = "info",
     KEYBOARD = "keyboard",
-    LIGHT = "sun",
     LOADING = "loader-circle",
     NEW_BRANCH = "git-branch-plus",
-    NOT_FOUND = "search-x",
     PLUS = "plus",
     QUIT = "log-out",
     RELOAD = "refresh-cw",
@@ -55,10 +49,6 @@ icons! {
     USER = "user",
 }
 
-/// The only picture with colours of its own.
-pub const LOGO: &str = "logo.svg";
-const LOGO_FILE: &[u8] = include_bytes!("../../assets/logo/logo.svg");
-
 /// What `gpui-component` calls the icon of the button that empties an input field.
 const CLOSE_OF_COMPONENTS: &str = "icons/close.svg";
 
@@ -66,9 +56,6 @@ pub struct Icons;
 
 impl AssetSource for Icons {
     fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
-        if path == LOGO {
-            return Ok(Some(Cow::Borrowed(LOGO_FILE)));
-        }
         let path = if path == CLOSE_OF_COMPONENTS { CLOSE } else { path };
         let file = FILES.iter().find(|(name, _)| *name == path);
         Ok(file.map(|(_, content)| Cow::Borrowed(*content)))

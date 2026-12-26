@@ -1,4 +1,4 @@
-//! The command palette: one field for commands, searches, and the names of new things.
+//! The list of commands: one field for commands, searches, and the names of new things.
 
 use gpui::prelude::*;
 use gpui::{
@@ -6,17 +6,16 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 
-use super::components::{key_label, small_text};
+use super::components::{caption, key_label};
 use super::icons::{self, icon};
 use super::palette::{self, Entry};
-use super::rows::{self, Highlight, RowList, shortened};
-use super::theme::{CARD_RADIUS, Palette, SECTION_SIZE};
+use super::rows::{self, Highlight, ROW_HEIGHT, RowList, shortened};
+use super::theme::{Palette, RADIUS, TITLE_SIZE};
 use super::view::MainView;
 use crate::text::printable;
 
 const WIDTH: f32 = 620.0;
-const ENTRY_ROW: f32 = 36.0;
-const MOST_ROWS: usize = 9;
+const MOST_ROWS: usize = 12;
 
 /// Something that only the user can name.
 #[derive(Clone)]
@@ -172,14 +171,12 @@ impl MainView {
         let field = div()
             .flex()
             .items_center()
-            .gap_3()
-            .px_4()
-            .h(px(52.0))
-            .child(icon(path, 16.0, palette.accent))
-            .child(
-                Input::new(&self.palette_input).appearance(false).text_size(px(SECTION_SIZE + 1.0)).flex_1(),
-            )
-            .child(small_text(confirm, &palette).flex_none())
+            .gap(px(8.0))
+            .px(px(13.0))
+            .h(px(44.0))
+            .child(icon(path, 16.0, palette.muted))
+            .child(Input::new(&self.palette_input).appearance(false).text_size(px(TITLE_SIZE)).flex_1())
+            .child(caption(confirm, &palette).flex_none())
             .child(key_label("Enter", &palette));
         let card = div()
             .id("palette")
@@ -191,10 +188,10 @@ impl MainView {
             .mt(px(64.0))
             .flex()
             .flex_col()
-            .rounded(px(CARD_RADIUS))
+            .rounded(px(RADIUS))
             .border_1()
             .border_color(palette.border)
-            .bg(palette.surface)
+            .bg(palette.panel)
             .shadow_lg()
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -233,7 +230,7 @@ impl MainView {
                     .to_owned()
             }
         };
-        Some(div().px_4().pb_4().child(small_text(printable(&hint), palette).whitespace_normal()))
+        Some(div().px(px(13.0)).pb(px(12.0)).child(caption(printable(&hint), palette).whitespace_normal()))
     }
 
     fn render_entries(&self, open: &OpenPalette, cx: &Context<Self>) -> Div {
@@ -241,14 +238,14 @@ impl MainView {
         let count = open.entries.len();
         let list =
             open.list.list("palette-entries", count, cx, |view, index, cx| view.render_entry(index, cx));
-        let height = count.min(MOST_ROWS) as f32 * ENTRY_ROW;
+        let height = count.min(MOST_ROWS) as f32 * ROW_HEIGHT;
         div()
             .flex()
             .flex_col()
             .flex_initial()
             .min_h_0()
-            .h(px(height + 16.0))
-            .py_2()
+            .h(px(height + 8.0))
+            .py(px(4.0))
             .border_t_1()
             .border_color(palette.border)
             .child(open.list.scrollable(list))
@@ -261,20 +258,20 @@ impl MainView {
         let command = entry.command.clone();
         // A search starts with what was typed; its entries only help to write it.
         let is_selected = open.selected == index && matches!(open.mode, Mode::Commands);
-        let row = rows::row(("entry", index), Highlight::new(is_selected, true), &palette)
-            .gap_3()
-            .child(icon(entry.icon, 15.0, if is_selected { palette.accent } else { palette.secondary }))
+        let highlight = if is_selected { Highlight::Selected } else { Highlight::None };
+        let row = rows::row(("entry", index), highlight, &palette)
+            .child(icon(entry.icon, 14.0, palette.muted))
             .child(div().flex_1().min_w_0().truncate().child(shortened(&entry.title)))
             .children((!entry.hint.is_empty()).then(|| {
                 let is_key = entry.hint.chars().count() <= 3;
                 match is_key {
                     true => key_label(entry.hint.clone(), &palette),
-                    false => small_text(shortened(&entry.hint), &palette).flex_none().max_w(relative(0.45)),
+                    false => caption(shortened(&entry.hint), &palette).flex_none().max_w(relative(0.45)),
                 }
             }))
             .on_click(cx.listener(move |view, _, window, cx| {
                 view.run_command(command.clone(), window, cx);
             }));
-        Some(rows::in_list(row, ENTRY_ROW))
+        Some(row.into_any_element())
     }
 }

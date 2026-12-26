@@ -1,170 +1,160 @@
-//! What an opened commit, stash or comparison says about itself, and what can be done with it.
+//! What the selected commit, stash or comparison says about itself, and what can be done with it.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, div, px};
+use gpui::{AnyElement, Context, Div, FontWeight, SharedString, div, px};
 use gpui_component::ActiveTheme;
-use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::button::ButtonVariants;
 
-use super::components::{labelled_button, small_text, tip};
-use super::icons::{self, icon};
+use super::commits::time_text;
+use super::components::{caption, small_button, text_button, tip, title};
 use super::overlay::text_lines;
 use super::palette::Command;
-use super::people::avatar;
+use super::rows::shortened;
 use super::theme::{Palette, SMALL_SIZE};
-use super::timeline::time_text;
-use super::view::MainView;
-use crate::app::page::Page;
+use super::view::{Height, MainView, Width};
 use crate::git::history::Commit;
 use crate::text::printable;
 
-const ALL_LABELS: usize = 20;
+/// Longer messages scroll.
+const BODY_HEIGHT: f32 = 60.0;
 
 impl MainView {
-    pub fn render_details(&self, cx: &Context<Self>) -> AnyElement {
-        match self.pages.current() {
-            Page::Stashes => self.render_stash_details(cx),
-            Page::Compare => self.render_comparison_header(cx),
-            _ => match self.app.history.selected_commit() {
-                Some(commit) => self.render_commit_details(commit, cx),
-                None => div().into_any_element(),
-            },
-        }
-    }
-
-    fn render_commit_details(&self, commit: &Commit, cx: &Context<Self>) -> AnyElement {
+    pub fn render_commit_details(&self, cx: &Context<Self>) -> Div {
         let palette = Palette::of(cx);
-        details_card(&palette)
-            .children(self.message_body().map(|body| div().max_w(px(760.0)).children(text_lines(body))))
+        let Some(commit) = self.app.history.selected_commit() else { return details_bar(&palette) };
+        let subject = shortened(&printable(&commit.subject));
+        let heading = title(subject.clone()).id("commit-title").flex_1().min_w_0().tooltip(tip(subject));
+        let actions = (self.room.width == Width::Wide).then(|| self.render_commit_actions(commit, cx));
+        let body = self.message_body().filter(|_| self.room.height == Height::Normal);
+        details_bar(&palette)
+            .child(div().flex().items_center().gap(px(12.0)).child(heading).children(actions))
             .child(self.render_origin(commit, cx))
-            .child(self.render_commit_actions(commit, cx))
-            .into_any_element()
+            .children(body.map(|body| {
+                div()
+                    .id("message-body")
+                    .pt(px(4.0))
+                    .max_h(px(BODY_HEIGHT))
+                    .overflow_y_scroll()
+                    .children(text_lines(body))
+            }))
     }
 
-    /// The message without its first line, which is in the row above.
+    /// The message without its first line, which is the title.
     fn message_body(&self) -> Option<&str> {
         let (_, body) = self.app.commit_message.as_ref()?.split_once('\n')?;
         Some(body.trim_matches('\n')).filter(|body| !body.is_empty())
     }
 
-    /// Who wrote it, when, under which id, and what points to it.
+    /// Who wrote it, when, and under which id.
     fn render_origin(&self, commit: &Commit, cx: &Context<Self>) -> Div {
         let palette = Palette::of(cx);
-        let mono = cx.theme().mono_font_family.clone();
-        let fact = |path, text: String| {
-            let mark = icon(path, 12.0, palette.secondary);
-            div().flex().items_center().gap_1().min_w_0().child(mark).child(small_text(text, &palette))
-        };
-        let changed = match (self.app.are_files_known, self.app.files.entries.len()) {
-            (false, _) => "Reading…".to_owned(),
-            (true, 1) => "1 file changed".to_owned(),
-            (true, count) => format!("{count} files changed"),
-        };
+        let id = caption(commit.short_id.clone(), &palette)
+            .id("commit-id")
+            .flex_none()
+            .font_family(cx.theme().mono_font_family.clone())
+            .tooltip(tip(commit.id.clone()));
         div()
             .flex()
-            .flex_wrap()
             .items_center()
-            .gap_x_4()
-            .gap_y_1()
-            .text_size(px(SMALL_SIZE))
-            .child(fact(icons::USER, printable(&commit.author)))
-            .child(fact(icons::CLOCK, commit.date.clone()))
-            .child(
-                div()
-                    .id("commit-id")
-                    .tooltip(tip(commit.id.clone()))
-                    .child(fact(icons::COMMIT, commit.short_id.clone()).font_family(mono)),
-            )
-            .child(fact(icons::FILE, changed))
-            .children(self.render_ref_labels(commit, ALL_LABELS, &palette))
+            .gap(px(16.0))
+            .child(caption(printable(&commit.author), &palette))
+            .child(caption(commit.date.clone(), &palette).flex_none())
+            .child(id)
     }
 
     fn render_commit_actions(&self, commit: &Commit, cx: &Context<Self>) -> Div {
-        let palette = Palette::of(cx);
         let id = || commit.id.clone();
-        let action = |name, path, label, command| {
-            labelled_button(name, path, label, &palette).on_click(run(command, cx))
+        let action = |name: &'static str, label: &'static str, command| {
+            small_button(name, label).on_click(run(command, cx))
         };
         div()
+            .flex_none()
             .flex()
-            .flex_wrap()
-            .gap_2()
-            .child(action("new-branch", icons::NEW_BRANCH, "Branch", Command::AskBranchName { commit: id() }))
-            .child(action("new-tag", icons::TAG, "Tag", Command::AskTagName { commit: id() }))
-            .child(action("compare", icons::COMPARE, "Compare", Command::CompareFromHere))
-            .child(action("copy-id", icons::COPY, "Copy id", Command::CopyId(id())))
-    }
-
-    fn render_stash_details(&self, cx: &Context<Self>) -> AnyElement {
-        let palette = Palette::of(cx);
-        let Some(stash) = self.pages.selected_stash(&self.app) else { return div().into_any_element() };
-        let apply = Button::new("apply-stash")
-            .primary()
-            .label("Apply")
-            .on_click(run(Command::ApplyStash(stash.id.clone()), cx));
-        details_card(&palette)
-            .flex_row()
-            .items_center()
+            .gap(px(4.0))
             .child(
-                small_text("Applying brings these changes back and keeps the stash.", &palette)
-                    .flex_1()
-                    .whitespace_normal(),
+                action("new-branch", "New branch", Command::AskBranchName { commit: id() })
+                    .tooltip("Create a branch at this commit and switch to it"),
             )
-            .child(apply)
-            .into_any_element()
+            .child(
+                action("new-tag", "New tag", Command::AskTagName { commit: id() })
+                    .tooltip("Give this commit a name"),
+            )
+            .child(
+                action("compare", "Compare", Command::CompareFromHere)
+                    .tooltip("Show what differs between this commit and another one"),
+            )
+            .child(action("copy-id", "Copy id", Command::CopyId(id())))
     }
 
-    fn render_comparison_header(&self, cx: &Context<Self>) -> AnyElement {
+    pub fn render_stash_details(&self, cx: &Context<Self>) -> Div {
         let palette = Palette::of(cx);
-        let Some((from, to)) = self.pages.compared() else { return div().into_any_element() };
-        let side = |label: &'static str, commit: &Commit| {
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(avatar(&commit.author, 32.0, None, &palette))
-                .child(
-                    div()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(small_text(label, &palette))
-                        .child(
-                            div()
-                                .truncate()
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(printable(&commit.subject)),
-                        )
-                        .child(small_text(
-                            format!("{}, {}", commit.short_id, time_text(commit.timestamp, &commit.date)),
-                            &palette,
-                        )),
-                )
-        };
-        div()
-            .p_4()
+        let Some(stash) = self.pages.selected_stash(&self.app) else { return details_bar(&palette) };
+        let apply = text_button("apply-stash", "Apply")
+            .primary()
+            .on_click(run(Command::ApplyStash(stash.id.clone()), cx));
+        let text = div()
+            .flex_1()
+            .min_w_0()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(div().flex().gap_4().child(side("From", from)).child(side("To", to)))
-            .into_any_element()
+            .gap(px(4.0))
+            .child(title(shortened(&printable(&stash.description))))
+            .child(caption(
+                "Applying brings these changes back into your files and keeps the stash.",
+                &palette,
+            ));
+        details_bar(&palette).child(div().flex().items_center().gap(px(12.0)).child(text).child(apply))
+    }
+
+    /// Two commits against each other, on a page of their own.
+    pub fn render_comparison(&self, cx: &Context<Self>) -> Div {
+        let palette = Palette::of(cx);
+        let sides = self.pages.compared().map(|(from, to)| {
+            let mono = cx.theme().mono_font_family.clone();
+            details_bar(&palette)
+                .child(render_side("From", from, mono.clone(), &palette))
+                .child(render_side("To", to, mono, &palette))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .child(self.render_back_bar("Differences between two commits", cx))
+            .children(sides)
+            .child(self.render_files_and_diff(cx))
     }
 }
 
-/// The opened part of the timeline is like a sheet laid into the book.
-fn details_card(palette: &Palette) -> Div {
+fn render_side(label: &'static str, commit: &Commit, mono: SharedString, palette: &Palette) -> AnyElement {
     div()
-        .mx_4()
-        .my_2()
-        .p_4()
-        .gap_3()
+        .flex()
+        .items_center()
+        .gap(px(12.0))
+        .h(px(20.0))
+        .child(caption(label, palette).flex_none().w(px(32.0)))
+        .child(caption(commit.short_id.clone(), palette).flex_none().font_family(mono))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(shortened(&printable(&commit.subject))),
+        )
+        .child(caption(printable(&commit.author), palette).flex_none())
+        .child(caption(time_text(commit.timestamp, &commit.date), palette).flex_none())
+        .into_any_element()
+}
+
+fn details_bar(palette: &Palette) -> Div {
+    div()
+        .flex_none()
+        .px(px(12.0))
+        .py(px(8.0))
+        .gap(px(4.0))
         .flex()
         .flex_col()
-        .rounded(px(super::theme::CARD_RADIUS))
-        .bg(palette.surface)
-        .border_1()
+        .border_b_1()
         .border_color(palette.border)
+        .line_height(px(SMALL_SIZE + 6.0))
 }
 
 /// Runs a command when a button is clicked.

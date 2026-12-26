@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    App as Application, Bounds, Context, KeyBinding, TitlebarOptions, Window, WindowBounds, WindowOptions,
-    px, size,
+    App as Application, Bounds, Context, TitlebarOptions, Window, WindowBounds, WindowOptions, point, px,
+    size,
 };
 use gpui_component::Root;
 
@@ -22,12 +22,14 @@ use crate::signals;
 
 mod blame;
 mod calendar;
+mod changes;
 mod commands;
+mod commits;
 mod components;
 mod details;
 mod diff;
+mod diff_rows;
 mod display;
-mod draft;
 mod files;
 mod graph;
 mod grouped;
@@ -38,15 +40,13 @@ mod layout;
 mod overlay;
 mod palette;
 mod palette_view;
-mod people;
 mod ref_labels;
 mod rows;
 mod selection;
-mod sheet;
+mod sidebar;
 mod stashes;
 mod statistics;
 mod theme;
-mod timeline;
 mod view;
 mod welcome;
 
@@ -77,10 +77,10 @@ pub fn run(path: Option<&Path>) -> Result<(), Box<dyn Error>> {
 
     display::application().with_assets(icons::Icons).run(move |cx| {
         gpui_component::init(cx);
-        cx.bind_keys(key_bindings());
+        cx.bind_keys(keys::bindings());
         cx.on_action(|_: &keys::Quit, cx| cx.quit());
         cx.on_window_closed(|cx, _| cx.quit()).detach();
-        cx.set_menus([gpui::Menu::new("ledger-git").items([gpui::MenuItem::action("Quit", keys::Quit)])]);
+        cx.set_menus(keys::menus());
         quit_when_asked(stop_requested, cx);
         open_window(opening, cx);
     });
@@ -153,31 +153,13 @@ fn window_options(cx: &Application) -> WindowOptions {
             cx,
         ))),
         window_min_size: Some(size(px(SMALLEST_WIDTH), px(SMALLEST_HEIGHT))),
-        titlebar: Some(TitlebarOptions { title: Some("ledger-git".into()), ..Default::default() }),
+        titlebar: Some(TitlebarOptions {
+            title: Some("ledger-git".into()),
+            // On macOS the toolbar reaches up to the window buttons.
+            appears_transparent: cfg!(target_os = "macos"),
+            traffic_light_position: Some(point(px(13.0), px(13.0))),
+        }),
         app_id: Some("ledger-git".to_owned()),
         ..Default::default()
     }
-}
-
-fn key_bindings() -> Vec<KeyBinding> {
-    let context = Some(keys::CONTEXT);
-    vec![
-        KeyBinding::new(shortcut("cmd-q", "ctrl-q"), keys::Quit, None),
-        KeyBinding::new(shortcut("cmd-w", "ctrl-w"), keys::Quit, None),
-        KeyBinding::new("tab", keys::NextPanel, context),
-        KeyBinding::new("shift-tab", keys::PreviousPanel, context),
-        KeyBinding::new("escape", keys::Leave, context),
-        KeyBinding::new(shortcut("cmd-s", "ctrl-s"), keys::Commit, context),
-        KeyBinding::new(shortcut("cmd-f", "ctrl-f"), keys::Search, context),
-        KeyBinding::new(shortcut("cmd-k", "ctrl-k"), keys::Commands, context),
-        // An input field uses this key itself.
-        KeyBinding::new(shortcut("cmd-c", "ctrl-c"), keys::Copy, Some("Ledger && !Input")),
-        KeyBinding::new("up", keys::PreviousEntry, Some(keys::PALETTE_INPUT)),
-        KeyBinding::new("down", keys::NextEntry, Some(keys::PALETTE_INPUT)),
-        KeyBinding::new("escape", keys::Leave, Some(keys::PALETTE_INPUT)),
-    ]
-}
-
-fn shortcut(on_macos: &'static str, elsewhere: &'static str) -> &'static str {
-    if cfg!(target_os = "macos") { on_macos } else { elsewhere }
 }

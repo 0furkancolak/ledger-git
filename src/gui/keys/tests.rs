@@ -26,3 +26,13 @@ fn shortcuts_and_keys_without_a_character_do_nothing() {
     assert_eq!(translated("q", None, Modifiers::command()), None);
     assert_eq!(translated("f5", None, Modifiers::none()), None);
 }
+
+/// Two entries for one shortcut would leave one of them without any effect.
+#[test]
+fn every_shortcut_has_one_meaning_in_its_place() {
+    let bindings = bindings();
+    let keys = |binding: &KeyBinding| format!("{:?} {:?}", binding.keystrokes(), binding.predicate());
+    for (index, binding) in bindings.iter().enumerate() {
+        assert!(bindings[..index].iter().all(|other| keys(other) != keys(binding)), "{}", keys(binding));
+    }
+}

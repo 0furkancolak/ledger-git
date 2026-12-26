@@ -19,7 +19,7 @@ fn letters_are_enough_and_the_best_match_comes_first() {
     assert_eq!(found(&titles, "SAC"), ["Stash all changes"]);
     assert_eq!(found(&titles, "özar"), ["Switch to özellik/arama"]);
     assert_eq!(found(&titles, "xyz"), [""; 0]);
-    let titles = ["Show main", "Go to the timeline", "Switch to main"];
+    let titles = ["Show main", "Go to the history", "Switch to main"];
     assert_eq!(found(&titles, "main"), ["Show main", "Switch to main"]);
 }
 

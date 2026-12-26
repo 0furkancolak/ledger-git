@@ -145,8 +145,8 @@ fn general_entries(app: &App) -> Vec<Entry> {
         Scope::CurrentBranch => "Show all branches",
     };
     let mut entries = vec![
-        Entry::new(icons::HISTORY, "Go to the timeline", "2", Command::Open(Page::History)),
-        Entry::new(icons::DRAFT, "Go to the draft", "1", Command::Open(Page::Changes)),
+        Entry::new(icons::HISTORY, "Go to the history", "2", Command::Open(Page::History)),
+        Entry::new(icons::DIFF, "Go to the changes", "1", Command::Open(Page::Changes)),
         Entry::new(icons::STASH, "Go to the stashes", "3", Command::Open(Page::Stashes)),
         Entry::new(icons::STATISTICS, "Go to the statistics", "4", Command::Open(Page::Statistics)),
         Entry::new(icons::DRAFT, "Write a commit message", "C", Command::WriteMessage),
@@ -154,7 +154,7 @@ fn general_entries(app: &App) -> Vec<Entry> {
         Entry::new(icons::FETCH, "Fetch from the remotes", "F", Command::Fetch),
         Entry::new(icons::BRANCH, scope, "A", Command::ToggleScope),
         Entry::new(icons::COLUMNS, "One or two diff columns", "V", Command::ToggleDiffLayout),
-        Entry::new(icons::DARK, "Light or dark theme", "T", Command::ToggleTheme),
+        Entry::new(icons::DARK, "Light or dark", "T", Command::ToggleTheme),
         Entry::new(icons::RELOAD, "Read everything again", "R", Command::Reload),
         Entry::new(icons::KEYBOARD, "Keyboard shortcuts", "?", Command::ShowShortcuts),
         Entry::new(icons::QUIT, "Quit", "", Command::Quit),

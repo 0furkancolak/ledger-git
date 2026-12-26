@@ -1,4 +1,4 @@
-//! Carries out what was chosen in the command palette.
+//! Carries out what was chosen in the list of commands.
 
 use gpui::{Context, Window};
 use ratatui::crossterm::event::KeyCode;
@@ -42,7 +42,7 @@ impl MainView {
             }
             Command::Blame(target) => {
                 self.pages.blame(target, &mut self.app);
-                self.blame_list.scroll_to_start();
+                self.lists.blame.scroll_to_start();
             }
             Command::SwitchTo(name) => self.switch_to(&name),
             Command::ShowCommit(id) => self.show_commit(&id, window, cx),
@@ -67,10 +67,9 @@ impl MainView {
 
     pub fn search_for(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.app.dialog = Dialog::None;
-        self.unfolded.commit = false;
         self.app.search(query);
         self.pages.open(Page::History, &mut self.app);
-        self.sheet().scroll_to_start();
+        self.lists.commits.scroll_to_start();
         self.focus_panel(Panel::History, window, cx);
         self.after_input(window, cx);
     }

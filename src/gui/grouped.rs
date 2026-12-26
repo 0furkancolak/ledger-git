@@ -31,6 +31,11 @@ impl GroupedRows {
         self.first_count + self.second_count + 2
     }
 
+    /// The row of an item, given by its position among the items of both groups.
+    pub fn row_of(&self, item: usize) -> usize {
+        if item < self.first_count { item + 1 } else { item + 2 }
+    }
+
     pub fn row_at(&self, row: usize) -> Option<GroupedRow> {
         let second_title = self.first_count + 1;
         match row {

@@ -1,76 +1,86 @@
 //! Changes that were put away for later.
 
 use gpui::prelude::*;
-use gpui::{AnyElement, Context, Div, FontWeight, MouseButton, div, px};
+use gpui::{AnyElement, Context, Div, MouseButton, div, px, relative};
+use gpui_component::ActiveTheme;
+use gpui_component::button::ButtonVariants;
 
-use super::components::{labelled_button, loading, placeholder, small_text};
+use super::commits::time_text;
+use super::components::{caption, loading, panel_header, placeholder, text_button};
 use super::details::run;
-use super::icons::{self, icon};
 use super::palette::Command;
-use super::rows::shortened;
+use super::rows::{self, shortened};
 use super::theme::Palette;
-use super::timeline::time_text;
 use super::view::MainView;
 use crate::app::Panel;
 use crate::text::printable;
 
-const STASH_ROW: f32 = 56.0;
+const NAME_WIDTH: f32 = 88.0;
+const DATE_WIDTH: f32 = 120.0;
+const LIST_SHARE: f32 = 0.3;
 
 impl MainView {
     pub fn render_stashes(&self, cx: &Context<Self>) -> Div {
         let palette = Palette::of(cx);
-        let page = div().size_full().flex().flex_col();
-        if !self.app.snapshot.stashes.is_empty() {
-            return page.child(self.render_sheet(cx));
+        let page = div().flex().flex_col();
+        let count = self.app.snapshot.stashes.len();
+        if count == 0 {
+            return page.child(self.render_no_stashes(cx));
         }
-        if !self.app.has_looked() {
-            return page.child(loading("stashes-loading", &palette));
-        }
-        let explanation = "A stash puts all uncommitted changes away, so you can bring them back later.";
-        let has_changes = self.app.snapshot.tree.change_count() > 0;
-        let stash = has_changes.then(|| {
-            labelled_button("stash-now", icons::STASH, "Stash all changes", &palette)
-                .on_click(run(Command::AskStashMessage, cx))
-        });
-        let empty = placeholder(icons::STASH, "No stashes", explanation, &palette);
-        page.child(empty.children(stash.map(|stash| div().pt_3().child(stash))))
+        let list =
+            self.lists.stashes.list("stashes", count, cx, |view, index, cx| view.render_stash(index, cx));
+        let names = panel_header(&palette)
+            .px(px(13.0))
+            .child(caption("Name", &palette).flex_none().w(px(NAME_WIDTH)))
+            .child(caption("Description", &palette).flex_1())
+            .child(caption("Date", &palette).flex_none().w(px(DATE_WIDTH)));
+        let list = div()
+            .flex_none()
+            .h(relative(LIST_SHARE))
+            .flex()
+            .flex_col()
+            .border_b_1()
+            .border_color(palette.border)
+            .child(names)
+            .child(self.lists.stashes.scrollable(list));
+        page.child(list).child(self.render_stash_details(cx)).child(self.render_files_and_diff(cx))
     }
 
-    pub fn render_stash_row(&self, index: usize, cx: &Context<Self>) -> AnyElement {
-        let Some(stash) = self.app.snapshot.stashes.get(index) else { return div().into_any_element() };
+    fn render_no_stashes(&self, cx: &Context<Self>) -> AnyElement {
+        let palette = Palette::of(cx);
+        if !self.app.has_looked() {
+            return loading("stashes-loading", &palette);
+        }
+        let has_changes = self.app.snapshot.tree.change_count() > 0;
+        let stash = has_changes.then(|| {
+            text_button("stash-now", "Stash all changes")
+                .primary()
+                .on_click(run(Command::AskStashMessage, cx))
+        });
+        let explanation =
+            "A stash puts all uncommitted changes away, new files too. You can bring them back later.";
+        placeholder("No stashes", explanation, &palette).children(stash).into_any_element()
+    }
+
+    fn render_stash(&self, index: usize, cx: &Context<Self>) -> Option<AnyElement> {
+        let stash = self.app.snapshot.stashes.get(index)?;
         let palette = Palette::of(cx);
         let is_selected = self.pages.stash_position() == index;
-        let hover = palette.hover();
-        let time = time_text(stash.timestamp, "");
-        div()
-            .id(("stash", index))
-            .h(px(STASH_ROW))
-            .px(px(24.0))
-            .gap_4()
-            .flex()
-            .items_center()
-            .cursor_pointer()
-            .map(|row| match is_selected {
-                true => row.bg(palette.selection(self.app.focus == Panel::History)),
-                false => row.hover(move |style| style.bg(hover)),
-            })
+        let description = shortened(&printable(&stash.description));
+        let name = caption(printable(&stash.name), &palette)
+            .flex_none()
+            .w(px(NAME_WIDTH))
+            .font_family(cx.theme().mono_font_family.clone());
+        let date = caption(time_text(stash.timestamp, ""), &palette).flex_none().w(px(DATE_WIDTH));
+        let row = rows::row(("stash", index), self.highlight(is_selected, Panel::History), &palette)
+            .aria_label(description.clone())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |view, _, window, cx| view.click_stash(index, window, cx)),
             )
-            .child(icon(icons::STASH, 18.0, palette.accent))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .truncate()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(shortened(&printable(&stash.description))),
-                    )
-                    .child(small_text(format!("{} {time}", printable(&stash.name)), &palette)),
-            )
-            .into_any_element()
+            .child(name)
+            .child(div().flex_1().min_w_0().truncate().child(description))
+            .child(date);
+        Some(row.into_any_element())
     }
 }

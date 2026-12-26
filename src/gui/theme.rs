@@ -1,74 +1,82 @@
-//! The colours, fonts and sizes of the window: ink on warm paper, or by lamplight.
+//! The colours and sizes of the window.
 
-use gpui::{App, Global, Hsla, SharedString, Window, px, rgb};
+use gpui::{App, Hsla, Window, px, rgb};
 use gpui_component::{ActiveTheme, Theme, ThemeMode};
 
 use crate::git::ChangeKind;
 use crate::git::diff::LineKind;
 use crate::syntax::Token;
 
-pub const TITLE_SIZE: f32 = 20.0;
-pub const SECTION_SIZE: f32 = 14.0;
+#[cfg(test)]
+mod tests;
+
+pub const TITLE_SIZE: f32 = 15.0;
 pub const BODY_SIZE: f32 = 13.0;
 pub const SMALL_SIZE: f32 = 12.0;
-pub const BUTTON_RADIUS: f32 = 6.0;
-pub const CARD_RADIUS: f32 = 10.0;
+pub const RADIUS: f32 = 4.0;
+/// The component library writes its text at 0.875 of this size, which gives the body size.
+const LIBRARY_FONT_SIZE: f32 = BODY_SIZE / 0.875;
 
-/// How strongly changed lines, badges and selected rows are tinted.
-const TINT: f32 = 0.12;
-const WEAK_TINT: f32 = 0.07;
+/// How strongly added and removed lines are tinted, and the words in them that differ.
+const LINE_TINT: f32 = 0.07;
+const WORD_TINT: f32 = 0.12;
+/// How much of the text colour a hovered or pressed primary button takes.
+const PRESSED_TINT: f32 = 0.15;
 /// Where the user interface of the system is not available by name.
 const LINUX_FONTS: [&str; 3] = ["Inter", "Noto Sans", "DejaVu Sans"];
-/// For headings, as in a printed book. The first two come with macOS.
-const SERIF_FONTS: [&str; 6] =
-    ["Iowan Old Style", "Georgia", "Noto Serif", "Source Serif 4", "DejaVu Serif", "Liberation Serif"];
+
+const LANE_COLORS: usize = 6;
 
 #[derive(Clone, Copy)]
 pub struct Palette {
-    /// Behind the panels.
-    pub ground: Hsla,
-    pub surface: Hsla,
+    /// The bars around the panels.
+    pub window: Hsla,
+    pub panel: Hsla,
+    /// Below the mouse, and the selected row.
+    pub hover: Hsla,
     pub border: Hsla,
     pub text: Hsla,
-    pub secondary: Hsla,
+    pub muted: Hsla,
+    /// Focus, the primary button, added lines and data in charts.
     pub accent: Hsla,
     pub on_accent: Hsla,
-    pub success: Hsla,
-    pub warning: Hsla,
     pub error: Hsla,
-    is_dark: bool,
+    pub warning: Hsla,
+    lanes: [Hsla; LANE_COLORS],
 }
 
 impl Palette {
     fn light() -> Self {
         Self {
-            ground: rgb(0xF3ECDD).into(),
-            surface: rgb(0xFCF8EF).into(),
-            border: rgb(0xE2D7C1).into(),
-            text: rgb(0x2A241C).into(),
-            secondary: rgb(0x766A58).into(),
-            accent: rgb(0xB45309).into(),
-            on_accent: rgb(0xFFFBF2).into(),
-            success: rgb(0x4B7A24).into(),
-            warning: rgb(0xA16207).into(),
-            error: rgb(0xB5382B).into(),
-            is_dark: false,
+            window: rgb(0xF6F6F6).into(),
+            panel: rgb(0xFFFFFF).into(),
+            hover: rgb(0xECECEC).into(),
+            border: rgb(0xDCDCDC).into(),
+            text: rgb(0x171717).into(),
+            muted: rgb(0x525252).into(),
+            accent: rgb(0x1D4FD7).into(),
+            on_accent: rgb(0xFFFFFF).into(),
+            error: rgb(0xB42318).into(),
+            warning: rgb(0x8A5300).into(),
+            lanes: [0x365B9B, 0x7F5210, 0x70449A, 0x1B6270, 0x983D31, 0x525252]
+                .map(|color| rgb(color).into()),
         }
     }
 
     fn dark() -> Self {
         Self {
-            ground: rgb(0x191511).into(),
-            surface: rgb(0x221D18).into(),
-            border: rgb(0x3B332A).into(),
-            text: rgb(0xEDE3D3).into(),
-            secondary: rgb(0xAA9D89).into(),
-            accent: rgb(0xF0A63A).into(),
-            on_accent: rgb(0x221D18).into(),
-            success: rgb(0xA3C76D).into(),
-            warning: rgb(0xE3C15B).into(),
-            error: rgb(0xE98A78).into(),
-            is_dark: true,
+            window: rgb(0x121212).into(),
+            panel: rgb(0x181818).into(),
+            hover: rgb(0x242424).into(),
+            border: rgb(0x2C2C2C).into(),
+            text: rgb(0xEDEDED).into(),
+            muted: rgb(0xA3A3A3).into(),
+            accent: rgb(0x8AB0FF).into(),
+            on_accent: rgb(0x121212).into(),
+            error: rgb(0xFF8A80).into(),
+            warning: rgb(0xE8B45A).into(),
+            lanes: [0x8AA9DC, 0xD3B071, 0xB79AD6, 0x82BCC6, 0xDD9488, 0xA8A8A8]
+                .map(|color| rgb(color).into()),
         }
     }
 
@@ -76,83 +84,48 @@ impl Palette {
         if cx.theme().is_dark() { Self::dark() } else { Self::light() }
     }
 
-    /// The selected row, more strongly in the panel that has the keyboard.
-    pub fn selection(&self, has_keyboard: bool) -> Hsla {
-        self.accent.opacity(if has_keyboard { TINT } else { WEAK_TINT })
-    }
-
-    pub fn hover(&self) -> Hsla {
-        self.secondary.opacity(WEAK_TINT)
-    }
-
-    /// Behind the lines and badges of the given colour.
-    pub fn tinted(color: Hsla) -> Hsla {
-        color.opacity(TINT)
-    }
-
+    /// Added and removed lines also have a `+` or `-`.
     pub fn of_line(&self, kind: LineKind) -> LineColors {
+        let tinted = |color: Hsla| LineColors { marker: color, background: Some(color.opacity(LINE_TINT)) };
         match kind {
-            LineKind::Added => {
-                LineColors { marker: self.success, background: Some(Self::tinted(self.success)) }
-            }
-            LineKind::Removed => {
-                LineColors { marker: self.error, background: Some(Self::tinted(self.error)) }
-            }
-            LineKind::Hunk => LineColors { marker: self.secondary, background: Some(self.ground) },
-            LineKind::ConflictMarker => {
-                LineColors { marker: self.warning, background: Some(self.warning.opacity(2.0 * TINT)) }
-            }
+            LineKind::Added => tinted(self.accent),
+            LineKind::Removed => tinted(self.error),
+            LineKind::ConflictMarker => tinted(self.warning),
+            LineKind::Hunk => LineColors { marker: self.muted, background: Some(self.window) },
             LineKind::Context | LineKind::Header | LineKind::Note => {
-                LineColors { marker: self.secondary, background: None }
+                LineColors { marker: self.muted, background: None }
             }
-        }
-    }
-
-    pub fn of_change(&self, kind: ChangeKind) -> Hsla {
-        match kind {
-            ChangeKind::Added | ChangeKind::Untracked => self.success,
-            ChangeKind::Modified | ChangeKind::SubmoduleContent | ChangeKind::TypeChanged => self.warning,
-            ChangeKind::Deleted | ChangeKind::Conflicted => self.error,
-            ChangeKind::Renamed | ChangeKind::Copied => self.accent,
-        }
-    }
-
-    /// Inks for the lines of the graph and for authors. Neighbours are easy to tell apart.
-    pub fn ink(&self, number: usize) -> Hsla {
-        let colors = match self.is_dark {
-            false => [0xC2630F, 0x2F6F73, 0x7B4B94, 0x5B7F2B, 0xA8374A, 0x3F5C9A],
-            true => [0xF0A63A, 0x6CB8B5, 0xBE92D4, 0xA3C76D, 0xE57F8B, 0x8FA8E0],
-        };
-        rgb(colors[number % colors.len()]).into()
-    }
-
-    pub fn of_token(&self, token: Token) -> Hsla {
-        match token {
-            Token::Comment => self.secondary,
-            Token::Text => self.ink(3),
-            Token::Number => self.ink(4),
-            Token::Keyword => self.ink(2),
-            Token::Type => self.ink(1),
-            Token::Function => self.ink(5),
         }
     }
 
     /// Behind the words that differ, on top of the tint of the line.
     pub fn of_changed_words(&self, kind: LineKind) -> Hsla {
-        self.of_line(kind).marker.opacity(2.0 * TINT)
+        self.of_line(kind).marker.opacity(WORD_TINT)
+    }
+
+    /// Only what needs attention has a colour.
+    pub fn of_change(&self, kind: ChangeKind) -> Hsla {
+        if kind == ChangeKind::Conflicted { self.error } else { self.muted }
+    }
+
+    /// Neighbouring lines of the graph are easy to tell apart.
+    pub fn lane(&self, number: usize) -> Hsla {
+        self.lanes[number % LANE_COLORS]
+    }
+
+    pub fn of_token(&self, token: Token) -> Hsla {
+        match token {
+            Token::Comment => self.muted,
+            Token::Keyword => self.lane(2),
+            Token::Type => self.lane(3),
+            Token::Function => self.lane(0),
+            Token::Text => self.lane(1),
+            Token::Number => self.lane(4),
+        }
     }
 }
 
-struct SerifFont(SharedString);
-
-impl Global for SerifFont {}
-
-pub fn serif_font(cx: &App) -> SharedString {
-    cx.global::<SerifFont>().0.clone()
-}
-
 pub struct LineColors {
-    /// Also tells added from removed lines, together with the `+` or `-`.
     pub marker: Hsla,
     pub background: Option<Hsla>,
 }
@@ -172,72 +145,50 @@ pub fn toggle(window: &mut Window, cx: &mut App) {
 fn apply_palette(cx: &mut App) {
     let palette = Palette::of(cx);
     let font = interface_font(cx);
-    choose_serif_font(cx);
     Theme::update(cx, |theme| {
         if let Some(font) = font {
             theme.font_family = font.into();
         }
-        // The unit of all spacing. The texts have sizes of their own.
-        theme.font_size = px(16.0);
+        theme.font_size = px(LIBRARY_FONT_SIZE);
         theme.mono_font_size = px(SMALL_SIZE);
-        theme.radius = px(BUTTON_RADIUS);
-        theme.radius_lg = px(CARD_RADIUS);
+        theme.radius = px(RADIUS);
+        theme.radius_lg = px(RADIUS);
+        theme.focus_ring = false;
         theme.shadow = false;
 
+        let pressed_accent = palette.accent.blend(palette.text.opacity(PRESSED_TINT));
         let colors = &mut theme.colors;
-        colors.background = palette.surface;
+        colors.background = palette.panel;
         colors.foreground = palette.text;
         colors.border = palette.border;
         colors.input = palette.border;
         colors.ring = palette.accent;
         colors.caret = palette.accent;
-        colors.selection = palette.accent.opacity(0.25);
-        colors.muted = palette.ground;
-        colors.muted_foreground = palette.secondary;
-        colors.accent = palette.ground;
+        colors.selection = palette.accent.opacity(0.3);
+        colors.muted = palette.hover;
+        colors.muted_foreground = palette.muted;
+        colors.accent = palette.hover;
         colors.accent_foreground = palette.text;
-        colors.popover = palette.surface;
+        colors.popover = palette.panel;
         colors.popover_foreground = palette.text;
+        colors.secondary_foreground = palette.text;
+        colors.secondary_active = palette.hover;
+        colors.button_active = palette.hover;
         colors.primary = palette.accent;
         colors.primary_foreground = palette.on_accent;
-
-        colors.button = palette.surface;
-        colors.button_hover = palette.ground;
-        colors.button_active = palette.border;
-        colors.button_foreground = palette.text;
         colors.button_primary = palette.accent;
-        colors.button_primary_hover = palette.accent.opacity(0.9);
-        colors.button_primary_active = palette.accent.opacity(0.8);
         colors.button_primary_foreground = palette.on_accent;
-        colors.secondary = palette.surface;
-        colors.secondary_hover = palette.ground;
-        colors.secondary_active = palette.border;
-        colors.secondary_foreground = palette.text;
-
-        colors.scrollbar = theme.transparent;
-        colors.scrollbar_thumb = palette.secondary.opacity(0.4);
-        colors.scrollbar_thumb_hover = palette.secondary.opacity(0.7);
+        colors.button_primary_hover = pressed_accent;
+        colors.button_primary_active = pressed_accent;
+        colors.warning = palette.warning;
+        colors.danger = palette.error;
     });
-}
-
-/// Falls back to the font of the interface.
-fn choose_serif_font(cx: &mut App) {
-    if cx.has_global::<SerifFont>() {
-        return;
-    }
-    let serif = first_installed(&SERIF_FONTS, cx).map(SharedString::from);
-    let font = serif.unwrap_or_else(|| cx.theme().font_family.clone());
-    cx.set_global(SerifFont(font));
 }
 
 fn interface_font(cx: &App) -> Option<&'static str> {
     if !cfg!(target_os = "linux") {
         return None;
     }
-    first_installed(&LINUX_FONTS, cx)
-}
-
-fn first_installed(fonts: &[&'static str], cx: &App) -> Option<&'static str> {
     let installed = cx.text_system().all_font_names();
-    fonts.iter().copied().find(|font| installed.iter().any(|name| name == font))
+    LINUX_FONTS.into_iter().find(|font| installed.iter().any(|name| name == font))
 }

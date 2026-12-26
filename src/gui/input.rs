@@ -3,11 +3,10 @@
 use gpui::{ClipboardItem, Context, KeyDownEvent, Window, point, px};
 use ratatui::crossterm::event::KeyCode;
 
+use super::diff_rows::DiffLayout;
 use super::keys::{self, terminal_key};
-use super::rows::LIST_ROW;
-use super::sheet::{DiffLayout, Item};
+use super::rows::ROW_HEIGHT;
 use super::theme;
-use super::timeline::COMMIT_ROW;
 use super::view::MainView;
 use crate::app::cursor::Movement;
 use crate::app::page::{Direction, Page};
@@ -68,7 +67,7 @@ impl MainView {
             KeyCode::Char(key @ ('s' | 'u' | ' ')) if self.selection.is_some() => {
                 self.toggle_selected_lines(key);
             }
-            KeyCode::Enter => self.toggle_unfolded(),
+            KeyCode::Enter => self.go_on(),
             KeyCode::Esc => self.step_back(window, cx),
             // It would show the message of a commit that is not on this page.
             KeyCode::Char('m') if page != Page::History => {}
@@ -87,20 +86,16 @@ impl MainView {
         } else if self.app.focus == Panel::History && page == Page::Stashes {
             self.pages.move_stash(movement, &mut self.app);
         } else {
-            let commit = self.app.history.cursor.selected();
             self.pass_on(key_of(movement));
-            if self.app.history.cursor.selected() != commit {
-                self.unfolded.commit = false;
-            }
         }
     }
 
     /// Tells the shared state how much is visible, lets it handle the key, and follows it.
     fn pass_on(&mut self, code: KeyCode) {
-        let height = f32::from(self.sheet().state.viewport_bounds().size.height);
-        self.app.history.cursor.visible_rows((height / COMMIT_ROW) as usize, self.app.history.row_count());
-        let file_count = self.app.files.entries.len();
-        self.app.files.cursor.visible_rows((height / LIST_ROW) as usize, file_count);
+        let commit_rows = (self.lists.commits.height() / ROW_HEIGHT) as usize;
+        self.app.history.cursor.visible_rows(commit_rows, self.app.history.row_count());
+        let file_rows = (self.lists.files.height() / ROW_HEIGHT) as usize;
+        self.app.files.cursor.visible_rows(file_rows, self.app.files.entries.len());
         let hunk = self.app.diff.selected_hunk();
 
         self.app.handle_event(&keys::event(code));
@@ -108,12 +103,16 @@ impl MainView {
         if self.app.diff.selected_hunk() != hunk
             && let Some(line) = self.app.diff.selected_hunk_line()
         {
-            self.sheet().reveal(Item::Line(line));
+            self.diff_rows.reveal_line(line);
         }
     }
 
     fn scroll_page(&self, movement: Movement, page: Page) {
-        let viewport = f32::from(self.sheet().state.viewport_bounds().size.height);
+        let viewport = match page {
+            Page::Blame => self.lists.blame.height(),
+            Page::Statistics => self.page_scroll.bounds().size.height.into(),
+            _ => self.diff_rows.height(),
+        };
         let distance = match movement {
             Movement::Up => -SCROLL_STEP,
             Movement::Down => SCROLL_STEP,
@@ -123,10 +122,10 @@ impl MainView {
             Movement::Last => WHOLE_PAGE,
         };
         match page {
-            Page::Blame => self.blame_list.scroll_by(distance),
+            Page::Blame => self.lists.blame.scroll_by(distance),
             Page::Statistics => scroll_by(&self.page_scroll, -distance),
-            _ if movement == Movement::Last => self.sheet().state.scroll_to_end(),
-            _ => self.sheet().state.scroll_by(px(distance)),
+            _ if movement == Movement::Last => self.diff_rows.state.scroll_to_end(),
+            _ => self.diff_rows.state.scroll_by(px(distance)),
         }
     }
 
@@ -134,45 +133,21 @@ impl MainView {
         scroll_by(&self.overlay_scroll, distance);
     }
 
-    /// Opens or closes the selected commit, stash or file.
-    fn toggle_unfolded(&mut self) {
-        match self.app.focus {
-            Panel::History if self.pages.can_unfold(&self.app) => {
-                self.unfolded.commit = !self.unfolded.commit;
-                if self.unfolded.commit {
-                    self.bring_up_opened();
-                    self.app.focus = Panel::Files;
-                }
-            }
-            Panel::History => {}
-            Panel::Files | Panel::Diff => self.unfolded.file = !self.unfolded.file,
+    /// Goes on from the commits to the files of the selected one, and from there to the diff.
+    fn go_on(&mut self) {
+        let has_more = match self.app.focus {
+            Panel::History => self.pages.can_unfold(&self.app),
+            Panel::Files => !self.app.files.entries.is_empty(),
+            Panel::Diff => false,
+        };
+        if has_more {
+            self.pages.move_focus(Direction::Next, &mut self.app);
         }
-    }
-
-    /// Something that opens near the lower edge would open out of sight.
-    fn bring_up_opened(&self) {
-        const LOWEST_START: f32 = 0.35;
-        let item = match self.pages.current() {
-            Page::Stashes => Item::Stash(self.pages.stash_position()),
-            _ => Item::Commit(self.app.history.cursor.selected().saturating_sub(1)),
-        };
-        let sheet = self.sheet();
-        let Some(bounds) = sheet.position(item).and_then(|index| sheet.state.bounds_for_item(index)) else {
-            return;
-        };
-        let viewport = sheet.state.viewport_bounds();
-        let excess = bounds.top() - viewport.top() - viewport.size.height * LOWEST_START;
-        sheet.state.scroll_by(excess.max(px(0.0)));
     }
 
     pub fn click_commit(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let is_selected = self.app.history.cursor.selected() == index + 1;
         self.focus_panel(Panel::History, window, cx);
         self.app.select_commit_row(index + 1);
-        self.unfolded.commit = !(is_selected && self.unfolded.commit);
-        if self.unfolded.commit {
-            self.bring_up_opened();
-        }
         self.after_input(window, cx);
     }
 
@@ -191,21 +166,14 @@ impl MainView {
     }
 
     pub fn click_stash(&mut self, position: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let is_selected = self.pages.stash_position() == position;
         self.focus_panel(Panel::History, window, cx);
         self.pages.select_stash(position, &mut self.app);
-        self.unfolded.commit = !(is_selected && self.unfolded.commit);
-        if self.unfolded.commit {
-            self.bring_up_opened();
-        }
         self.after_input(window, cx);
     }
 
     pub fn click_file(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let is_selected = self.app.files.cursor.selected() == index;
         self.focus_panel(Panel::Files, window, cx);
         self.app.select_file_row(index);
-        self.unfolded.file = !(is_selected && self.unfolded.file);
         self.after_input(window, cx);
     }
 
@@ -281,7 +249,7 @@ impl MainView {
         }
     }
 
-    /// Leaves one thing after the other, until only the timeline is left.
+    /// Leaves one thing after the other, until only the history is left.
     pub fn step_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.app.is_busy() {
             self.app.cancel();
@@ -289,8 +257,7 @@ impl MainView {
             // One step is enough.
         } else if self.pages.current() != Page::History {
             self.open_page(Page::History, window, cx);
-        } else if self.unfolded.commit {
-            self.unfolded.commit = false;
+        } else if self.app.focus != Panel::History {
             self.app.focus = Panel::History;
         } else {
             self.app.search("");
@@ -298,10 +265,6 @@ impl MainView {
     }
 
     pub fn open_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        if page != self.pages.current() {
-            // The files of a stash are its only content, those of a commit only a detail.
-            self.unfolded.commit = page == Page::Stashes;
-        }
         match page {
             Page::Statistics => self.pages.open_statistics(&mut self.app),
             _ => self.pages.open(page, &mut self.app),
@@ -312,7 +275,6 @@ impl MainView {
 
     pub fn show_commit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.pages.show_commit(id, &mut self.app);
-        self.unfolded.commit = true;
         self.focus_panel(Panel::History, window, cx);
         self.after_input(window, cx);
     }

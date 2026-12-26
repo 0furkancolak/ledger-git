@@ -3,20 +3,31 @@
 use std::path::PathBuf;
 
 use gpui::prelude::*;
-use gpui::{Context, Div, Entity, PathPromptOptions, Subscription, Window, div, img, px};
-use gpui_component::Disableable;
-use gpui_component::button::{Button, ButtonVariants};
+use gpui::{Context, Div, Entity, FontWeight, PathPromptOptions, Subscription, Window, div, px};
+use gpui_component::button::ButtonVariants;
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::{ActiveTheme, Disableable, Sizable};
 
-use super::components::{heading, small_text};
+use super::components::{drag_area, text_button, title, title_bar};
 use super::icons::{self, icon};
-use super::theme::{self, BODY_SIZE, CARD_RADIUS, Palette, TITLE_SIZE};
+use super::theme::{self, BODY_SIZE, Palette, SMALL_SIZE};
 use crate::git::Repository;
 use crate::opening::typed_folder;
 use crate::text::printable;
 
-const CARD_WIDTH: f32 = 520.0;
-const LOGO_SIZE: f32 = 88.0;
+const COLUMN_WIDTH: f32 = 600.0;
+const PURPOSE: &str = "ledger-git shows the changes, the history and the branches of a git repository. \
+     Choose its folder, or type the path. Any folder inside of it works as well.";
+const POSSIBLE: [&str; 3] = [
+    "See what changed, and stage whole files, parts of them or single lines.",
+    "Commit, create branches and tags, switch branches, and put changes away in a stash.",
+    "Search the commits, compare two of them, and see who wrote each line of a file.",
+];
+const NEVER: [&str; 2] = [
+    "It does not push, and it does not change or remove existing commits.",
+    "It does not throw your changes away. Git refuses a switch that would overwrite them.",
+];
+const COMMAND: &str = "ledger-git --gui ~/projects/my-repository";
 
 pub struct Welcome {
     folder_input: Entity<InputState>,
@@ -31,10 +42,10 @@ impl Welcome {
         let folder_input = cx.new(|cx| InputState::new(window, cx).placeholder("~/projects/my-repository"));
         folder_input.update(cx, |input, cx| input.focus(window, cx));
         let subscriptions = vec![
-            cx.subscribe_in(&folder_input, window, |view, _, event, window, cx| {
-                if matches!(event, InputEvent::PressEnter { .. }) {
-                    view.open_typed_folder(window, cx);
-                }
+            cx.subscribe_in(&folder_input, window, |view, _, event, window, cx| match event {
+                InputEvent::PressEnter { .. } => view.open_typed_folder(window, cx),
+                InputEvent::Change => cx.notify(),
+                _ => {}
             }),
             cx.observe_window_appearance(window, |_, window, cx| {
                 theme::follow_system(window, cx);
@@ -114,75 +125,99 @@ impl Welcome {
     }
 
     fn render_folder_line(&self, cx: &Context<Self>) -> Div {
-        let open = Button::new("open")
+        let choose = text_button("choose", "Choose a folder")
             .primary()
-            .label("Open")
-            .loading(self.is_opening)
             .disabled(self.is_opening)
+            .on_click(cx.listener(|view, _, window, cx| view.choose_folder(window, cx)));
+        let open = text_button("open", "Open")
+            .tooltip("Open the repository at this path")
+            .loading(self.is_opening)
+            .disabled(self.is_opening || self.folder_input.read(cx).value().trim().is_empty())
             .on_click(cx.listener(|view, _, window, cx| view.open_typed_folder(window, cx)));
+        let path = Input::new(&self.folder_input).small().h(px(28.0)).aria_label("Path of the folder");
         div()
             .w_full()
             .flex()
             .items_center()
-            .gap_2()
-            .child(div().flex_1().min_w_0().child(Input::new(&self.folder_input)))
+            .gap(px(8.0))
+            .child(choose)
+            .child(div().flex_1().min_w_0().child(path))
             .child(open)
     }
 
     fn render_problem(&self, palette: &Palette) -> Option<Div> {
         let problem = self.problem.as_ref()?;
         let lines = problem.lines().map(|line| div().child(printable(line)));
-        let text = div().flex_1().min_w_0().children(lines);
         Some(
             div()
                 .w_full()
                 .flex()
                 .items_start()
-                .gap_2()
+                .gap(px(8.0))
                 .text_color(palette.error)
-                .child(icon(icons::ALERT, 16.0, palette.error))
-                .child(text),
+                .child(icon(icons::ALERT, 16.0, palette.error).mt(px(2.0)))
+                .child(div().flex_1().min_w_0().child("This folder was not opened.").children(lines)),
         )
     }
 }
 
+fn render_list(heading: &'static str, lines: &[&'static str], palette: &Palette) -> Div {
+    let lines = lines.iter().map(|line| div().text_color(palette.muted).child(*line));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.0))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(heading))
+        .children(lines)
+}
+
 impl Render for Welcome {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let palette = Palette::of(cx);
-        let choose = Button::new("choose")
-            .label("Choose a folder…")
-            .disabled(self.is_opening)
-            .on_click(cx.listener(|view, _, window, cx| view.choose_folder(window, cx)));
-        let card = div()
-            .w_full()
-            .max_w(px(CARD_WIDTH))
-            .p_6()
-            .gap_4()
-            .flex()
-            .flex_col()
-            .items_center()
-            .rounded(px(CARD_RADIUS))
+        let command = div()
+            .p(px(12.0))
             .border_1()
             .border_color(palette.border)
-            .bg(palette.surface)
-            .child(img(icons::LOGO).size(px(LOGO_SIZE)).flex_none())
-            .child(heading("Which repository do you want to open?", TITLE_SIZE, cx))
-            .child(small_text("Any folder inside of it will do.", &palette))
+            .bg(palette.window)
+            .font_family(cx.theme().mono_font_family.clone())
+            .text_size(px(SMALL_SIZE))
+            .child(COMMAND);
+        let column = div()
+            .w_full()
+            .max_w(px(COLUMN_WIDTH))
+            .flex_none()
+            .gap(px(16.0))
+            .flex()
+            .flex_col()
+            .child(title("Which repository do you want to open?"))
+            .child(div().text_color(palette.muted).child(PURPOSE))
             .child(self.render_folder_line(cx))
-            .child(choose)
-            .children(self.render_problem(&palette));
-        div()
+            .children(self.render_problem(&palette))
+            .child(render_list("What you can do here", &POSSIBLE, &palette))
+            .child(render_list("What it never does", &NEVER, &palette))
+            .child(render_list("From a terminal", &["This opens a repository right away:"], &palette))
+            .child(command);
+        let name = div().font_weight(FontWeight::SEMIBOLD).child("ledger-git");
+        let page = div()
             .id("welcome")
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
-            .p_4()
+            .px(px(16.0))
+            .py(px(32.0))
             .flex()
             .flex_col()
             .items_center()
-            .justify_center()
-            .bg(palette.ground)
+            .bg(palette.panel)
+            .child(column);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(palette.window)
             .text_color(palette.text)
             .text_size(px(BODY_SIZE))
-            .child(card)
+            .child(title_bar(window, &palette).child(name).child(drag_area()))
+            .child(page)
     }
 }
