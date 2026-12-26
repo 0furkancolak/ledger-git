@@ -5,7 +5,6 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Once;
@@ -124,9 +123,20 @@ impl TestRepository {
     pub fn install_hook(&self, name: &str, script: &str) {
         let hook = Path::new(".git/hooks").join(name);
         self.write(&hook, format!("#!/bin/sh\n{script}\n"));
-        fs::set_permissions(self.file(&hook), fs::Permissions::from_mode(0o755)).unwrap();
+        make_executable(&self.file(&hook));
     }
 }
+
+#[cfg(unix)]
+fn make_executable(file: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+
+    fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+/// Git for Windows looks at the first line of a hook instead of its mode.
+#[cfg(windows)]
+fn make_executable(_: &Path) {}
 
 pub fn wait_until(what: &str, mut condition: impl FnMut() -> bool) {
     let deadline = Instant::now() + PATIENCE;
@@ -142,8 +152,16 @@ pub fn recorded_pid(file: &Path) -> Option<String> {
 }
 
 /// An orphan that ended may stay listed as a zombie, which counts as gone.
+#[cfg(unix)]
 pub fn is_running(pid: &str) -> bool {
     let output = Command::new("ps").args(["-o", "stat=", "-p", pid]).output().unwrap();
     let state = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     !state.is_empty() && !state.starts_with('Z')
+}
+
+/// The shell of Git for Windows has process ids of its own, which only its own `ps` knows.
+#[cfg(windows)]
+pub fn is_running(pid: &str) -> bool {
+    let list = Command::new("ps").args(["-p", pid]).output().unwrap();
+    String::from_utf8_lossy(&list.stdout).split_whitespace().any(|word| word == pid)
 }

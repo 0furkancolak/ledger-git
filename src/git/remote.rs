@@ -11,6 +11,7 @@ use crate::process::CancelToken;
 mod tests;
 
 const FETCH_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+const OPENSSH_NAMES: [&str; 2] = ["ssh", "ssh.exe"];
 /// Fails instead of asking on the terminal.
 const SSH_WITHOUT_QUESTIONS: &str = "-oBatchMode=yes";
 
@@ -65,6 +66,7 @@ impl Repository {
 /// `None` for programs other than OpenSSH, which may not know the option.
 fn without_questions(ssh_command: &str) -> Option<String> {
     let (program, arguments) = ssh_command.trim().split_once(' ').unwrap_or((ssh_command.trim(), ""));
-    let is_openssh = Path::new(program).file_name().is_some_and(|name| name == "ssh");
+    let is_openssh =
+        Path::new(program).file_name().is_some_and(|name| OPENSSH_NAMES.iter().any(|known| name == *known));
     is_openssh.then(|| format!("{program} {SSH_WITHOUT_QUESTIONS} {arguments}").trim_end().to_owned())
 }

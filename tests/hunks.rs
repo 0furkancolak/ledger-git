@@ -3,7 +3,6 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use common::TestRepository;
@@ -155,8 +154,11 @@ fn a_file_with_one_indivisible_change_is_handled_as_a_whole() {
     assert!(!test.file("deleted").exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn a_changed_link_is_handled_as_a_whole() {
+    use std::os::unix::fs::symlink;
+
     let test = TestRepository::empty();
     symlink("old", test.file("link")).unwrap();
     test.git(["add", "link"]);
@@ -180,6 +182,7 @@ fn unstaging_a_hunk_of_a_renamed_file_keeps_the_rename() {
     assert_eq!(change(&repository, &STAGED, "new").original_path.as_deref(), Some(Path::new("old")));
 }
 
+#[cfg(unix)]
 #[test]
 fn a_new_file_mode_is_not_staged_with_a_hunk() {
     use std::os::unix::fs::PermissionsExt;

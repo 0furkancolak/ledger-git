@@ -7,6 +7,11 @@ use ledger_git::cli::{self, Interface, Invocation};
 use ledger_git::{opening, terminal};
 
 fn main() -> ExitCode {
+    #[cfg(windows)]
+    if let Some(process) = ledger_git::console::process_to_stop(std::env::args().skip(1)) {
+        return ledger_git::console::press_ctrl_c(process);
+    }
+
     let outcome = match cli::parse(std::env::args_os().skip(1), opening::default_interface()) {
         Ok(Invocation::ShowHelp) => {
             println!("{}", cli::HELP);

@@ -3,7 +3,6 @@
 mod common;
 
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::Path;
 use std::thread;
 
@@ -15,6 +14,7 @@ use ledger_git::git::status::WorkingTree;
 use ledger_git::git::{ChangeKind, FileChange, GitError, Repository};
 use ledger_git::process::CancelToken;
 
+#[cfg(unix)]
 const AWKWARD_NAMES: [&str; 9] = [
     "with space.txt",
     "with\nnewline.txt",
@@ -25,6 +25,17 @@ const AWKWARD_NAMES: [&str; 9] = [
     "star*.txt",
     "quote\"'$(touch hacked).txt",
     " leading and trailing ",
+];
+/// Windows refuses line breaks, `:`, `*` and `"` in names, and a space at the end.
+#[cfg(windows)]
+const AWKWARD_NAMES: [&str; 7] = [
+    "with space.txt",
+    "çğış öü 日本.txt",
+    "-n",
+    "-",
+    "star[-]other.txt",
+    "quote'$(touch hacked)%PATH%.txt",
+    " leading",
 ];
 
 fn token() -> CancelToken {
@@ -50,7 +61,7 @@ fn awkward_names_can_be_diffed_staged_unstaged_and_committed() {
     for name in AWKWARD_NAMES {
         test.write(name, "content\n");
     }
-    // Would be staged too if `star*.txt` were a pattern.
+    // Would be staged too if `star*.txt` or `star[-]other.txt` were a pattern.
     test.write("star-other.txt", "other\n");
 
     for name in AWKWARD_NAMES {
@@ -76,7 +87,7 @@ fn awkward_names_can_be_diffed_staged_unstaged_and_committed() {
     let head = status(&repository).head.unwrap();
     let files = repository.commit_files(&head, &token()).unwrap();
     assert_eq!(files.len(), 1);
-    assert_eq!(files[0].path, Path::new(AWKWARD_NAMES[8]));
+    assert_eq!(files[0].path, Path::new(AWKWARD_NAMES.last().unwrap()));
     assert!(!test.file("hacked").exists());
     assert_eq!(status(&repository).unstaged.len(), 1);
 }
@@ -200,7 +211,8 @@ fn a_conflict_is_listed_and_cannot_be_committed() {
 fn unusual_untracked_files_have_a_readable_diff() {
     let test = TestRepository::empty();
     fs::create_dir(test.file("empty directory")).unwrap();
-    symlink("empty directory", test.file("link")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("empty directory", test.file("link")).unwrap();
     test.write("binary", b"\0\x01\x02");
     test.write("empty", "");
     test.write("large", "0123456789\n".repeat(500_000));
@@ -211,6 +223,7 @@ fn unusual_untracked_files_have_a_readable_diff() {
     let unstaged = status(&repository).unstaged;
     let diff_of =
         |name: &str| repository.diff(&Comparison::IndexToWorkTree, find(&unstaged, name), &token()).unwrap();
+    #[cfg(unix)]
     assert_eq!(diff_of("link")[0].text, "Symbolic link to empty directory");
     assert_eq!(diff_of("nested/")[0].text, "Another git repository");
     assert!(diff_of("binary").iter().any(|line| line.text.starts_with("Binary files")));

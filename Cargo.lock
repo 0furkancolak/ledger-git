@@ -3226,7 +3226,7 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "ledger-git"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "gpui",
  "gpui-component",
@@ -3235,6 +3235,7 @@ dependencies = [
  "rustix",
  "signal-hook 0.4.6",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

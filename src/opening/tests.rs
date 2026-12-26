@@ -36,6 +36,9 @@ fn a_typed_folder_may_start_at_home() {
     let typed = |text| typed_folder(text, home);
     assert_eq!(typed(" ~/kod/kitap "), Some("/home/ada/kod/kitap".into()));
     assert_eq!(typed("~"), Some("/home/ada".into()));
+    if cfg!(windows) {
+        assert_eq!(typed(r"~\kod"), Some("/home/ada/kod".into()));
+    }
     assert_eq!(typed("~deniz/kod"), Some("~deniz/kod".into()));
     assert_eq!(typed("/srv/my repo"), Some("/srv/my repo".into()));
     assert_eq!(typed("  "), None);

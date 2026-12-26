@@ -1,9 +1,7 @@
 //! Access to one repository through the `git` command.
 
-use std::ffi::OsString;
 use std::fmt;
 use std::io;
-use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -81,8 +79,8 @@ impl fmt::Display for GitError {
             Self::CannotStart => {
                 write!(
                     f,
-                    "cannot start git; is it installed (on macOS: xcode-select --install), \
-                     and does the repository still exist?"
+                    "cannot start git; is it installed (on macOS: xcode-select --install, \
+                     on Windows: winget install Git.Git), and does the repository still exist?"
                 )
             }
             Self::Process(error) => write!(f, "git: {error}"),
@@ -334,8 +332,17 @@ fn explain_failure(output: &Output) -> String {
     }
 }
 
+#[cfg(unix)]
 fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-    PathBuf::from(OsString::from_vec(bytes.to_vec()))
+    use std::os::unix::ffi::OsStringExt;
+
+    PathBuf::from(std::ffi::OsString::from_vec(bytes.to_vec()))
+}
+
+/// Git for Windows writes every path as UTF-8, with `/` between the folders.
+#[cfg(windows)]
+fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
 }
 
 /// Splits the NUL terminated records of a `-z` listing.

@@ -1,6 +1,5 @@
 //! Turns untrusted bytes (file content, names, messages) into text that is safe to print.
 
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 #[cfg(test)]
@@ -28,7 +27,7 @@ pub fn printable(text: &str) -> String {
 }
 
 pub fn printable_path(path: &Path) -> String {
-    printable(&String::from_utf8_lossy(path.as_os_str().as_bytes()))
+    printable(&String::from_utf8_lossy(path.as_os_str().as_encoded_bytes()))
 }
 
 /// Like `printable`, with tabs as spaces and very long lines cut.

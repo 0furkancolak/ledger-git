@@ -199,7 +199,7 @@ fn edit(editor: &mut MessageEditor, key: &KeyEvent) {
         KeyCode::Down => editor.move_down(),
         KeyCode::Home => editor.move_to_line_start(),
         KeyCode::End => editor.move_to_line_end(),
-        KeyCode::Char(character) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+        KeyCode::Char(character) if !key.modifiers.contains(KeyModifiers::CONTROL) || is_alt_gr(key) => {
             editor.insert(character);
         }
         _ => {}
@@ -218,6 +218,11 @@ impl Panel {
     fn previous(self) -> Self {
         self.next().next()
     }
+}
+
+/// Windows reports AltGr, which types `@` or `#` on many keyboards, as Ctrl and Alt.
+fn is_alt_gr(key: &KeyEvent) -> bool {
+    cfg!(windows) && key.modifiers.contains(KeyModifiers::CONTROL | KeyModifiers::ALT)
 }
 
 fn is_control(key: &KeyEvent, character: char) -> bool {

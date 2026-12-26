@@ -14,14 +14,30 @@ Programda push, reset, rebase, amend, değişiklik silme ve zorla dal geçişi y
 
 ## Kurulum
 
+**macOS**, [Homebrew](https://brew.sh) ile. Paket Apple Silicon ve Intel işlemcide çalışır:
+
+```sh
+brew install --cask 0furkancolak/tap/ledger-git
+```
+
+**Linux** için paket Releases sayfasındadır.
+
+**Windows**, [Scoop](https://scoop.sh) ile:
+
+```powershell
+scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
+scoop install ledger-git
+```
+
 `git` 2.31 veya üstü gerekir. Program git 2.43 ve 2.55 ile denendi.
 
 Hazır paketler [Releases](https://github.com/0furkancolak/ledger-git/releases) sayfasında durur ve pencereyi de içerir. İndirdiğiniz dosyayı aynı sayfadaki `SHA256SUMS` ile karşılaştırabilirsiniz.
 
-- **macOS (Apple Silicon):** `.zip` dosyasını açıp `ledger-git.app`'i Applications klasörüne taşıyabilirsiniz. Paket Apple tarafından onaylanmamışsa macOS ilk açılışı engeller. System Settings → Privacy & Security altındaki "Open Anyway" ile izin verebilirsiniz. macOS'ta git yoksa `xcode-select --install` ile kurabilirsiniz.
+- **macOS (Apple Silicon ve Intel):** `.zip` dosyasını açıp `ledger-git.app`'i Applications klasörüne taşıyabilirsiniz. Paket imzalı ve Apple tarafından onaylıdır. macOS'ta git yoksa `xcode-select --install` ile kurabilirsiniz.
 - **Linux (x86_64):** `.tar.gz` dosyasını açıp içindeki `ledger-git` programını çalıştırabilirsiniz. Uygulama menüsünde görünmesi için programı `~/.local/bin`, paketteki `share` klasörünün içeriğini `~/.local/share` altına kopyalayabilirsiniz.
+- **Windows (x86_64):** `.zip` dosyasını açıp `ledger-git.exe` programını çalıştırabilirsiniz. Paket imzasızdır, tarayıcıyla indirildiğinde Windows ilk açılışta uyarır. Git yoksa `winget install Git.Git` ile kurabilirsiniz.
 
-`ledger-git.app` ve Linux'taki menü girdisi, hangi repoyu açacağını sorar. Klasörün yolunu yazabilir veya "Choose a folder" düğmesiyle seçebilirsiniz.
+`ledger-git.app`, Linux'taki menü girdisi ve Windows'ta `ledger-git.exe` dosyasına çift tıklamak pencereyi açar ve hangi repoyu açacağını sorar. Klasörün yolunu yazabilir veya "Choose a folder" düğmesiyle seçebilirsiniz.
 
 ## Çalıştırma
 
@@ -161,16 +177,17 @@ macOS'ta `Ctrl` yerine `⌘` kullanabilirsiniz. Aynı işler menü çubuğunda d
 - Commit mesajı standart girdiden gider. Hook commit'i reddederse çıktısı gösterilir ve mesajınız kaybolmaz.
 - Bir birleştirme sürerken commit penceresi git'in hazırladığı mesajla (yorum satırları olmadan) açılır.
 - Geçmiş 200'lük sayfalarla, listede ilerledikçe yüklenir.
-- Git `PATH` içinde aranır. Finder'dan açılan bir uygulamaya kısa bir `PATH` verildiği için sonuna `/opt/homebrew/bin`, `/usr/local/bin` ve `/opt/local/bin` eklenir. Göreli dizinler çıkarılır, böylece bir reponun içindeki program git yerine çalıştırılamaz.
+- Git `PATH` içinde aranır. Finder'dan açılan bir uygulamaya kısa bir `PATH` verildiği için sonuna `/opt/homebrew/bin`, `/usr/local/bin` ve `/opt/local/bin` eklenir. Göreli dizinler çıkarılır, böylece bir reponun içindeki program git yerine çalıştırılamaz. Windows'ta `PATH` sonuna `C:\Program Files\Git\cmd` eklenir.
 - Git arka planda çalışır, aynı anda tek iş yürür. Bir stage sürerken başka dosyalarda bastığınız stage tuşları sıraya alınır. Okumalar 30 saniyeyle, fetch 5 dakikayla, diğer değişiklikler 10 dakikayla sınırlıdır. Pencerenin iş parçacığı git'i beklemez.
 - İptal, zaman aşımı veya çıkışta git ve başlattığı hook'lar birlikte durdurulur. Commit oluştuktan sonraki bir hook durdurulursa commit'in atıldığı yazılır. `SIGTERM`, `SIGINT` ve `SIGHUP` geldiğinde de terminal eski hâline döner. Terminal penceresi kapanırsa program kendiliğinden sonlanır.
 - Gezinmek repoya yazmaz: `textconv` ve `fsmonitor` programları bu sırada çalıştırılmaz. Temizleme filtreleri (`filter.*.clean`, örneğin Git LFS) git'in karşılaştırması için gerekli olduğundan çalışabilir.
-- Git ve hook'lar terminalden ayrı bir oturumda çalışır, ekranın üzerine yazamaz.
+- Git ve hook'lar terminalden ayrı bir oturumda çalışır, ekranın üzerine yazamaz. Windows'ta kendi gizli konsollarında çalışırlar. Durdurmak için o konsola `Ctrl+C` gönderilir, süre dolunca kalan süreçler bir iş nesnesiyle (job object) sonlandırılır.
 - Dosya içeriğindeki ve adlardaki kontrol karakterleri kaçışlı yazılır, terminale komut olarak ulaşmaz.
 
 | Dosya | Konu |
 | --- | --- |
 | `src/process.rs` | Süreç çalıştırma, zaman ve boyut sınırı, iptal |
+| `src/console.rs` | Windows konsolu |
 | `src/git.rs`, `src/git/` | Git komutları ve çıktılarının okunması |
 | `src/app.rs`, `src/app/` | Terminalin ve pencerenin ortak durumu, tuşlar, dal grafiği, arka plan işleri |
 | `src/opening.rs` | Yol verilmeden açılış: uygulama olarak mı başladı, hangi repo açılacak |
@@ -194,7 +211,8 @@ cargo test --locked --features gui
 ## Sınırlar
 
 - **macOS'ta denenenler** (macOS 27.3, Apple M4, git 2.55): Testlerin tamamı ve terminal ekranı. Boşluk, Türkçe harf ve ayrık Unicode (NFD) içeren adlar, program açıkken dışarıdan değişen dosya, 30.000 commit'lik repo, 400.000 satırlık fark, ikili dosya, çakışma, dalsız HEAD, ek çalışma dizini, alt modül, reddeden hook, boş repo ve repo olmayan klasör denendi. `Ctrl+C`, `SIGTERM` ve kapanan terminalden sonra git süreci veya `index.lock` kalmadığı denetlendi. Pencerede açık ve koyu renkler, Retina ekran, küçük boyut, klasör seçme penceresinin açılıp iptal edilmesi, menü çubuğu, `⌘` kısayolları ve kapanış denendi.
-- **macOS'ta denenmeyenler:** `ledger-git.app` paketinin kurulumu, imzası, Apple onayı ve Finder'dan açılışı, klasör seçme penceresinde bir klasörün seçilmesi, fareyle tıklama ve satır işaretleme, git'in hiç kurulu olmadığı bir Mac, Intel işlemcili Mac ve daha eski macOS sürümleri. Uygulama paketi yalnızca Linux'ta, aynı klasör yapısı, kısa `PATH` ve `/` dizini ile denendi.
+- **macOS'ta denenmeyenler:** `ledger-git.app` paketinin Finder'dan açılışı, klasör seçme penceresinde bir klasörün seçilmesi, fareyle tıklama ve satır işaretleme, git'in hiç kurulu olmadığı bir Mac, gerçek bir Intel Mac (Intel sürümü Rosetta ile denendi) ve daha eski macOS sürümleri. Uygulama paketi yalnızca Linux'ta, aynı klasör yapısı, kısa `PATH` ve `/` dizini ile denendi.
+- **Windows:** Testler GitHub'ın Windows Server 2022 makinesinde çalışır, pencere orada yazılımla çizimle birkaç saniye açılıp ekran görüntüsüne bakıldı. Programı Windows'ta henüz kimse elle kullanmadı. Pencere, çift tıklamayla açıldığında yanında kısa süre bir konsol görünebilir. Terminal ekranında yapıştırılan metin tek tek basılmış tuşlar gibi gelir, bu yüzden metni yalnızca commit mesajına veya aramaya yapıştırabilirsiniz.
 - Git'in açıklamaları sistem dilinde gelir, pencerenin geri kalanı İngilizcedir.
 - Linux'ta "Choose a folder" masaüstünün dosya seçme hizmetini (xdg-desktop-portal) ister. Hizmet yoksa bunu yazar, yolu elle girebilirsiniz. Hizmetin olduğu bir masaüstünde denenmedi.
 - Pencerenin önceki görünümü Linux'ta sanal bir X11 ekranında (Xvfb) ve yazılımla çizimle denendi. Bugünkü görünüm orada henüz denenmedi. Wayland, gerçek ekran kartı ve sistem temasının kendiliğinden izlenmesi denenmedi.
@@ -220,7 +238,7 @@ cargo test --locked --features gui
 - Bir yenilemede 200'den fazla yeni commit gelirse seçili commit bulunamayabilir, imleç o zaman en üste döner.
 - Bir farkın ilk 4 MiB'ı, bir satırın ilk 2000 karakteri gösterilir. Commit mesajı 64 KiB'ı aşamaz.
 - Hook'lar ve imzalama programı terminalden soru soramaz. Parolası bellekte tutulan ya da kendi penceresini açan bir imzalama aracı gerekir. İmzalı commit denenmedi.
-- Program `SIGKILL` ile öldürülürse o sırada süren git işlemi arkada kalabilir.
+- Program `SIGKILL` ile öldürülürse o sırada süren git işlemi arkada kalabilir. Windows'ta git de programla birlikte sonlanır ve `index.lock` dosyası kalabilir.
 - `GIT_DIR` ve `GIT_WORK_TREE` gibi değişkenler dikkate alınmaz, repo yalnızca verilen yoldan bulunur. Bare repo açılmaz.
 
 ## Lisans

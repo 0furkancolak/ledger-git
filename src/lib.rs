@@ -3,6 +3,8 @@
 
 pub mod app;
 pub mod cli;
+#[cfg(windows)]
+pub mod console;
 pub mod git;
 #[cfg(feature = "gui")]
 pub mod gui;

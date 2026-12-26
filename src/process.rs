@@ -3,18 +3,26 @@
 
 use std::fmt;
 use std::io::{self, Read, Write};
-use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
-
+#[cfg(windows)]
+mod job;
 #[cfg(test)]
 mod tests;
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
+use unix::ProcessGroup;
+#[cfg(windows)]
+use windows::ProcessGroup;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(5);
 /// How long a cancelled process may take to clean up (git removes its lock files).
@@ -100,14 +108,14 @@ pub fn run(command: &mut Command, request: Request, cancel: &CancelToken) -> Res
         return Err(ProcessError::Cancelled);
     }
     let stdin = if request.stdin.is_some() { Stdio::piped() } else { Stdio::null() };
-    detach_from_terminal(command).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
-    let mut child = spawn(command)?;
+    command.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut group = spawn(command)?;
 
-    feed_stdin(&mut child, request.stdin);
-    let stdout = Capture::start(child.stdout.take(), request.output_limit, request.overflow);
-    let stderr = Capture::start(child.stderr.take(), request.output_limit, Overflow::DiscardExcess);
+    feed_stdin(group.leader.stdin.take(), request.stdin);
+    let stdout = Capture::start(group.leader.stdout.take(), request.output_limit, request.overflow);
+    let stderr = Capture::start(group.leader.stderr.take(), request.output_limit, Overflow::DiscardExcess);
 
-    let status = match supervise(&mut child, &stdout, request.timeout, cancel)? {
+    let status = match supervise(&mut group, &stdout, request.timeout, cancel)? {
         Ending::Exited(status) => Some(status),
         Ending::StoppedAtLimit => None,
     };
@@ -116,24 +124,16 @@ pub fn run(command: &mut Command, request: Request, cancel: &CancelToken) -> Res
     Ok(Output { status, stdout, stdout_completeness, stderr })
 }
 
-/// A session of its own has no terminal, so a hook cannot draw over the screen through
-/// `/dev/tty`. It is also a process group of its own, which `terminate_group` relies on.
-fn detach_from_terminal(command: &mut Command) -> &mut Command {
-    // SAFETY: the closure runs between fork and exec, where only async-signal-safe calls are
-    // allowed. It makes a single `setsid` system call and does not allocate.
-    unsafe { command.pre_exec(|| Ok(rustix::process::setsid().map(drop)?)) }
-}
-
 /// macOS cannot create a pipe that is closed on exec from the start. Another process that is
 /// started in between inherits it, and the output would only end when both have ended.
-fn spawn(command: &mut Command) -> io::Result<Child> {
+fn spawn(command: &mut Command) -> io::Result<ProcessGroup> {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-    command.spawn()
+    ProcessGroup::spawn(command)
 }
 
-fn feed_stdin(child: &mut Child, input: Option<Vec<u8>>) {
-    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input) {
+fn feed_stdin(pipe: Option<ChildStdin>, input: Option<Vec<u8>>) {
+    if let (Some(mut pipe), Some(input)) = (pipe, input) {
         // The child may exit without reading; its exit status tells what happened.
         thread::spawn(move || drop(pipe.write_all(&input)));
     }
@@ -145,50 +145,30 @@ enum Ending {
 }
 
 fn supervise(
-    child: &mut Child,
+    group: &mut ProcessGroup,
     stdout: &Capture,
     timeout: Duration,
     cancel: &CancelToken,
 ) -> Result<Ending, ProcessError> {
     let deadline = Instant::now() + timeout;
     loop {
-        if let Some(status) = child.try_wait()? {
+        if let Some(status) = group.try_wait()? {
             return Ok(Ending::Exited(status));
         }
         if cancel.is_cancelled() {
-            terminate_group(child)?;
+            group.terminate()?;
             return Err(ProcessError::Cancelled);
         }
         if Instant::now() >= deadline {
-            terminate_group(child)?;
+            group.terminate()?;
             return Err(ProcessError::TimedOut(timeout));
         }
         if stdout.stopped_at_limit() {
-            terminate_group(child)?;
+            group.terminate()?;
             return Ok(Ending::StoppedAtLimit);
         }
         thread::sleep(POLL_INTERVAL);
     }
-}
-
-/// The leader is reaped last: until then its process group id cannot be reused,
-/// so the signals cannot reach an unrelated process.
-fn terminate_group(child: &mut Child) -> io::Result<()> {
-    let group = Pid::from_child(child);
-    // Signalling fails only when every member has already exited.
-    let _ = kill_process_group(group, Signal::TERM);
-    let deadline = Instant::now() + TERMINATION_GRACE;
-    while !has_exited(group)? && Instant::now() < deadline {
-        thread::sleep(POLL_INTERVAL);
-    }
-    let _ = kill_process_group(group, Signal::KILL);
-    child.wait()?;
-    Ok(())
-}
-
-fn has_exited(pid: Pid) -> io::Result<bool> {
-    let without_reaping = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
-    Ok(waitid(WaitId::Pid(pid), without_reaping)?.is_some())
 }
 
 /// Collects a stream on its own thread, so a full pipe never blocks the child.

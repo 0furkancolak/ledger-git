@@ -7,10 +7,14 @@ use std::path::{Path, PathBuf};
 #[cfg(test)]
 mod tests;
 
-const SYSTEM_DIRECTORIES: &str = "/usr/bin:/bin";
+const SYSTEM_DIRECTORIES: &str = if cfg!(windows) { r"C:\Windows\System32" } else { "/usr/bin:/bin" };
 /// A program started from the Finder gets a `PATH` without these. Homebrew and MacPorts install
 /// git, Git LFS and most programs that hooks call into them.
+#[cfg(unix)]
 const PACKAGE_DIRECTORIES: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+/// The setup program of Git for Windows can leave `PATH` as it is.
+#[cfg(windows)]
+const PACKAGE_DIRECTORIES: [&str; 1] = [r"C:\Program Files\Git\cmd"];
 
 /// The value of `PATH` for git.
 pub fn for_git() -> OsString {
@@ -27,6 +31,6 @@ fn extended(path: Option<&OsStr>) -> OsString {
             directories.push(directory.to_owned());
         }
     }
-    // Joining fails only for names with a colon, which splitting cannot return.
+    // Joining fails only for names with a separator, which splitting returns at most on Windows.
     env::join_paths(directories).unwrap_or_else(|_| SYSTEM_DIRECTORIES.into())
 }

@@ -8,6 +8,13 @@ cd "$(dirname "$0")/.."
 name=$(sed -n 's/^name = "\(.*\)"/\1/p' Cargo.toml | head -1)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 target=$(rustc -vV | sed -n 's/^host: //p')
+# One Mac package runs on Apple Silicon and Intel.
+mac_targets=(aarch64-apple-darwin x86_64-apple-darwin)
+exe=""
+case "$target" in
+    *-apple-darwin) target=universal-apple-darwin ;;
+    *-windows-*) exe=.exe ;;
+esac
 folder="$name-$version-$target"
 info_plist=packaging/macos/Info.plist
 features=()
@@ -36,27 +43,53 @@ make_app() {
 # The program must not tell where it was built: that path usually contains a name.
 separator=$'\x1f'
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-rust_flags="--remap-path-prefix=$HOME=/home"
+if [ -n "$exe" ]; then
+    cargo_home=$(cygpath -w "$cargo_home")
+fi
+source_folder=$PWD
+home_folder=$HOME
+if [ -n "$exe" ]; then
+    # The compiler and the program write paths with "\", the shell with "/".
+    cargo_home=$(cygpath -w "$cargo_home")
+    source_folder=$(cygpath -w "$source_folder")
+    home_folder=$(cygpath -w "$home_folder")
+fi
+rust_flags="--remap-path-prefix=$home_folder=/home"
 rust_flags+="$separator--remap-path-prefix=$cargo_home=/cargo"
-rust_flags+="$separator--remap-path-prefix=$PWD=/$name"
+rust_flags+="$separator--remap-path-prefix=$source_folder=/$name"
 export CARGO_ENCODED_RUSTFLAGS="$rust_flags"
-c_flags="-ffile-prefix-map=$HOME=/home -ffile-prefix-map=$cargo_home=/cargo -ffile-prefix-map=$PWD=/$name"
-export CFLAGS="${CFLAGS:-} $c_flags" CXXFLAGS="${CXXFLAGS:-} $c_flags"
+# The C compiler of Windows does not know this option.
+if [ -z "$exe" ]; then
+    c_flags="-ffile-prefix-map=$HOME=/home -ffile-prefix-map=$cargo_home=/cargo -ffile-prefix-map=$PWD=/$name"
+    export CFLAGS="${CFLAGS:-} $c_flags" CXXFLAGS="${CXXFLAGS:-} $c_flags"
+fi
 
 refuse_private_paths() {
     local path
-    for path in "$cargo_home/" "$PWD/" "$HOME/"; do
+    for path in "$cargo_home" "$source_folder" "$home_folder"; do
         # The fixed name of an interface of D-Bus looks like the home directory of root.
         # `grep -q` would stop early, and `pipefail` would then hide the match.
-        if LC_ALL=C sed 's|/org/a11y/atspi/accessible/root/||g' "$1" | LC_ALL=C grep -acF "$path" > /dev/null; then
+        if LC_ALL=C sed 's|/org/a11y/atspi/accessible/root/||g' "$1" | LC_ALL=C grep -acF -e "$path/" -e "$path\\" > /dev/null; then
             echo "$1 contains the private path $path" >&2
             exit 1
         fi
     done
 }
 
-cargo build --release --locked ${features[@]+"${features[@]}"}
-binary="${CARGO_TARGET_DIR:-target}/release/$name"
+out="${CARGO_TARGET_DIR:-target}"
+if [ "$target" = universal-apple-darwin ]; then
+    programs=()
+    for mac_target in "${mac_targets[@]}"; do
+        cargo build --release --locked --target "$mac_target" ${features[@]+"${features[@]}"}
+        programs+=("$out/$mac_target/release/$name")
+    done
+    mkdir -p "$out/universal"
+    binary="$out/universal/$name"
+    lipo -create "${programs[@]}" -output "$binary"
+else
+    cargo build --release --locked ${features[@]+"${features[@]}"}
+    binary="$out/release/$name$exe"
+fi
 refuse_private_paths "$binary"
 
 rm -rf "dist/$folder"
@@ -76,6 +109,10 @@ if [ "$(uname)" = Darwin ]; then
     archive="$folder.zip"
     rm -f "dist/$archive"
     ditto -c -k --keepParent "dist/$folder" "dist/$archive"
+elif [ -n "$exe" ]; then
+    archive="$folder.zip"
+    rm -f "dist/$archive"
+    (cd dist && 7z a -bso0 "$archive" "$folder")
 else
     archive="$folder.tar.gz"
     applications="dist/$folder/share/applications"
@@ -86,5 +123,5 @@ else
     # Without the name of the person who built it.
     tar -C dist --owner=0 --group=0 --numeric-owner -czf "dist/$archive" "$folder"
 fi
-"dist/$folder/$name" --version
+"dist/$folder/$name$exe" --version
 echo "dist/$archive"

@@ -1,6 +1,12 @@
 # Changelog
 
-## 0.1.0 (not released yet)
+## 0.1.1
+
+- The macOS package also runs on Macs with an Intel processor.
+- A package for Windows (x86_64), with the window.
+- Installation with Homebrew and Scoop.
+
+## 0.1.0
 
 The first version.
 

@@ -7,6 +7,10 @@ fn ssh_is_told_not_to_ask() {
         without_questions("/usr/bin/ssh -i ~/.ssh/key").as_deref(),
         Some("/usr/bin/ssh -oBatchMode=yes -i ~/.ssh/key")
     );
+    assert_eq!(
+        without_questions("C:/Windows/System32/OpenSSH/ssh.exe").as_deref(),
+        Some("C:/Windows/System32/OpenSSH/ssh.exe -oBatchMode=yes")
+    );
     assert_eq!(without_questions("plink -batch"), None);
 }
 

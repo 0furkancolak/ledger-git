@@ -108,6 +108,9 @@ fn open_window(opening: Opening, cx: &Application) {
         if let Err(error) = window.await {
             fail(&error);
         }
+        // Until here, the console shows why there is no window.
+        #[cfg(windows)]
+        crate::console::leave_if_ours_alone();
         cx.update(|cx| cx.activate(true));
     })
     .detach();

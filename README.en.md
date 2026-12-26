@@ -12,12 +12,28 @@ It has no push, reset, rebase, amend, discarding of changes or forced switching.
 
 ## Install
 
+**macOS**, with [Homebrew](https://brew.sh). The package runs on Apple Silicon and Intel:
+
+```sh
+brew install --cask 0furkancolak/tap/ledger-git
+```
+
+The package for **Linux** is on the Releases page.
+
+**Windows**, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
+scoop install ledger-git
+```
+
 You need `git` 2.31 or later.
 
 Packages are on the [Releases](https://github.com/0furkancolak/ledger-git/releases) page.
 
-- **macOS (Apple Silicon):** unpack the `.zip` and move `ledger-git.app` to Applications. If Apple has not approved the package, macOS blocks the first start; allow it with "Open Anyway" under System Settings → Privacy & Security. `xcode-select --install` installs git.
+- **macOS (Apple Silicon and Intel):** unpack the `.zip` and move `ledger-git.app` to Applications. The package is signed and approved by Apple. `xcode-select --install` installs git.
 - **Linux (x86_64):** unpack the `.tar.gz` and run `ledger-git`. For an entry in the menu, copy the program to `~/.local/bin` and the content of `share` to `~/.local/share`.
+- **Windows (x86_64):** unpack the `.zip` and run `ledger-git.exe`; a double click opens the window. The package is not signed, so Windows warns at the first start of a copy that was downloaded with a browser. `winget install Git.Git` installs git.
 
 From source, with Rust 1.88 or later, or 1.101 or later for the window:
 
@@ -43,8 +59,9 @@ ledger-git --gui            # asks for a repository when there is none here
 
 ## Limits
 
-- Tried on macOS 27.3 (Apple M4): all tests, the terminal screen and the window. The packaged `ledger-git.app`, choosing a folder in the folder dialog, clicking and marking lines with the mouse, a Mac without git, Intel Macs and older versions of macOS were not tried.
+- Tried on macOS 27.3 (Apple M4): all tests, the terminal screen and the window. The packaged `ledger-git.app`, choosing a folder in the folder dialog, clicking and marking lines with the mouse, a Mac without git, a real Intel Mac (the Intel build was tried with Rosetta) and older versions of macOS were not tried.
 - The window in its present look has not been tried on Linux. Wayland, a real remote server, SSH and signed commits were not tried at all.
+- On Windows the tests run on the Windows Server 2022 machine of GitHub, where the window was also opened for some seconds and a picture of it checked. Nobody has used the program on Windows by hand yet. A console may appear for a moment beside a window opened by a double click. The terminal screen gets pasted text as single key presses, so paste only into the commit message or the search. If the program is killed there, git ends with it and may leave `index.lock` behind.
 - Staging of single lines, stashes, blame, comparison, statistics, and creating branches and tags are only in the window.
 - There is no pull, no conflict editor, and no deleting of branches, tags or stashes.
 - The interface is in English. The [Turkish README](README.md) describes the details and all limits.

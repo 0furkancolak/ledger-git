@@ -23,20 +23,27 @@ fn wait_until(what: &str, condition: impl Fn() -> bool) {
 }
 
 /// A process id that `sh` wrote to a file, once the line is complete.
-fn recorded_pid(file: &Path) -> Option<Pid> {
-    let text = std::fs::read_to_string(file).ok()?;
-    Pid::from_raw(text.strip_suffix('\n')?.parse().ok()?)
+fn recorded_pid(file: &Path) -> Option<String> {
+    std::fs::read_to_string(file).ok()?.strip_suffix('\n').map(str::to_owned)
 }
 
-fn assert_gone(pid: Pid) {
+fn assert_gone(pid: &str) {
     wait_until("the background process is gone", || !is_running(pid));
 }
 
 /// An orphan may stay a zombie when the container's init does not reap it.
-fn is_running(pid: Pid) -> bool {
-    let state = Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+#[cfg(unix)]
+fn is_running(pid: &str) -> bool {
+    let state = Command::new("ps").args(["-o", "stat=", "-p", pid]).output().unwrap();
     let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
     !state.is_empty() && !state.starts_with('Z')
+}
+
+/// The shell of Git for Windows has process ids of its own, which only its own `ps` knows.
+#[cfg(windows)]
+fn is_running(pid: &str) -> bool {
+    let list = Command::new("ps").args(["-p", pid]).output().unwrap();
+    String::from_utf8_lossy(&list.stdout).split_whitespace().any(|word| word == pid)
 }
 
 const BACKGROUND_SLEEP: &str = "sleep 300 & echo $! > pid; wait";
@@ -54,23 +61,12 @@ fn passes_input_and_collects_both_streams() {
 }
 
 #[test]
-fn a_process_gets_a_session_without_the_terminal() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut command = shell("read line", directory.path());
-    let mut child = detach_from_terminal(&mut command).stdin(Stdio::piped()).spawn().unwrap();
-    let pid = Pid::from_child(&child);
-    assert_eq!(rustix::process::getsid(Some(pid)).unwrap(), pid);
-    assert_eq!(rustix::process::getpgid(Some(pid)).unwrap(), pid);
-    terminate_group(&mut child).unwrap();
-}
-
-#[test]
 fn a_timeout_stops_the_whole_group() {
     let directory = tempfile::tempdir().unwrap();
     let mut command = shell(BACKGROUND_SLEEP, directory.path());
     let error = run(&mut command, request(Duration::from_millis(500)), &CancelToken::default()).unwrap_err();
     assert!(matches!(error, ProcessError::TimedOut(_)));
-    assert_gone(recorded_pid(&directory.path().join("pid")).unwrap());
+    assert_gone(&recorded_pid(&directory.path().join("pid")).unwrap());
 }
 
 #[test]
@@ -85,7 +81,7 @@ fn cancelling_stops_even_a_group_that_ignores_the_request() {
         cancel.cancel();
         assert!(matches!(running.join().unwrap(), Err(ProcessError::Cancelled)));
     });
-    assert_gone(recorded_pid(&pid_file).unwrap());
+    assert_gone(&recorded_pid(&pid_file).unwrap());
 }
 
 #[test]
@@ -125,7 +121,9 @@ fn a_background_process_holding_the_pipe_does_not_block() {
     assert_eq!(output.stdout, b"early\n");
     assert_eq!(output.stdout_completeness, Completeness::StillOpen);
     let background = recorded_pid(&directory.path().join("pid")).unwrap();
-    rustix::process::kill_process(background, Signal::KILL).unwrap();
+    assert!(is_running(&background));
+    let killed = shell(&format!("kill -9 {background}"), directory.path()).status().unwrap();
+    assert!(killed.success());
 }
 
 #[test]

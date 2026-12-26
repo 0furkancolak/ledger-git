@@ -1,7 +1,9 @@
 //! Which repository to open when no path was given, and how the program was started.
 
 use std::env;
-use std::path::{Path, PathBuf};
+#[cfg(all(windows, feature = "gui"))]
+use std::io::IsTerminal;
+use std::path::{Path, PathBuf, is_separator};
 
 use crate::cli::Interface;
 use crate::git::{GitError, Repository};
@@ -14,6 +16,10 @@ const PROGRAMS_OF_AN_APPLICATION: &str = "Contents/MacOS";
 
 /// Who opens an application by a double click has no terminal, and cannot add `--gui`.
 pub fn default_interface() -> Interface {
+    #[cfg(all(windows, feature = "gui"))]
+    if std::io::stdout().is_terminal() && crate::console::is_ours_alone() {
+        return Interface::Window;
+    }
     env::current_exe().map_or(Interface::Terminal, |program| interface_of(&program))
 }
 
@@ -53,9 +59,9 @@ fn is_inside_repository(directory: &Path) -> bool {
 /// The folder that somebody typed. `~` works as it does in a shell.
 pub fn typed_folder(text: &str, home: Option<&Path>) -> Option<PathBuf> {
     let text = text.trim();
-    let below_home = text.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with('/'));
+    let below_home = text.strip_prefix('~').filter(|rest| rest.is_empty() || rest.starts_with(is_separator));
     match (below_home, home) {
-        (Some(rest), Some(home)) => Some(home.join(rest.trim_start_matches('/'))),
+        (Some(rest), Some(home)) => Some(home.join(rest.trim_start_matches(is_separator))),
         _ => (!text.is_empty()).then(|| PathBuf::from(text)),
     }
 }

@@ -2,7 +2,6 @@
 
 use std::ffi::{OsStr, OsString};
 use std::ops::Deref;
-use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::process::Command;
 
@@ -319,17 +318,17 @@ fn pathspecs(change: &FileChange) -> Vec<OsString> {
 /// The contents are excluded by a pattern, because the literal `dir/` also matches a submodule.
 fn excluded_contents(path: &Path) -> OsString {
     let mut escaped = Vec::new();
-    for byte in path.as_os_str().as_bytes() {
+    for byte in path.as_os_str().as_encoded_bytes() {
         if GLOB_CHARACTERS.contains(byte) {
             escaped.push(b'\\');
         }
         escaped.push(*byte);
     }
-    pathspec(b":(exclude,glob)", Path::new(OsStr::from_bytes(&escaped)), b"/**")
+    pathspec(b":(exclude,glob)", &path_from_bytes(&escaped), b"/**")
 }
 
 fn pathspec(magic: &[u8], path: &Path, suffix: &[u8]) -> OsString {
-    OsString::from_vec([magic, path.as_os_str().as_bytes(), suffix].concat())
+    path_from_bytes(&[magic, path.as_os_str().as_encoded_bytes(), suffix].concat()).into_os_string()
 }
 
 fn read_diff(command: &mut Command, cancel: &CancelToken) -> Result<Diff, GitError> {

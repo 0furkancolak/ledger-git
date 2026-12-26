@@ -3,7 +3,6 @@
 //! The hunk or its chosen lines become a small patch for `git apply --cached`, which changes the index and
 //! never the work tree.
 
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
 use super::diff::{Comparison, Diff, Hunk};
@@ -144,7 +143,7 @@ fn patch_for(path: &Path, hunk: &[u8]) -> Vec<u8> {
 /// Quotes a path the way git reads it back, whatever bytes it contains.
 fn quoted(prefix: &[u8], path: &Path) -> String {
     let mut quoted = String::from("\"");
-    for byte in prefix.iter().chain(path.as_os_str().as_bytes()) {
+    for byte in prefix.iter().chain(path.as_os_str().as_encoded_bytes()) {
         match byte {
             b'"' | b'\\' => quoted.extend(['\\', char::from(*byte)]),
             b' '..=b'~' => quoted.push(char::from(*byte)),
