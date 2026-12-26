@@ -44,14 +44,19 @@ fn stages_unstages_and_commits_with_keys() {
     assert_eq!(test.git(["log", "-1", "--format=%B"]).trim(), "Güncelle qr\ngövde\nmetni");
 }
 
+/// A name with a line break and how the screen shows it. Windows has no such names.
+const NAME_AND_TEXT: (&str, &str) =
+    if cfg!(windows) { ("two lines", "A two lines") } else { ("two\nlines", "A two\\nlines") };
+
 #[test]
 fn shows_the_files_and_diff_of_an_old_commit() {
-    let test = TestRepository::with_commit(&[("one", "first\n"), ("two\nlines", "second\n")]);
+    let (name, shown_name) = NAME_AND_TEXT;
+    let test = TestRepository::with_commit(&[("one", "first\n"), (name, "second\n")]);
     let mut screen = Screen::open(&test);
     screen.assert_shows("No file selected");
     screen.press(KeyCode::Down);
     screen.settle();
-    screen.assert_shows("A two\\nlines");
+    screen.assert_shows(shown_name);
     screen.assert_shows("+first");
     screen.press(KeyCode::Tab);
     screen.press(KeyCode::Down);
