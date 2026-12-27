@@ -103,9 +103,6 @@ In the window, the pages Changes, History, Stashes and Statistics are at the top
 - **There is no push and no pull.** Both stay with `git` in your terminal. Conflicts are shown but cannot be resolved here, and branches, tags and stashes cannot be deleted.
 - Single lines, stashes, blame, comparison, statistics and creating branches or tags are only in the window.
 - Do not close the program while a branch is being switched. Git is then stopped, and some files may already be changed.
-- Tried on macOS 27.3 on an Apple M4. The packaged app, clicking with the mouse, a real Intel Mac and older versions of macOS were not tried.
-- **Nobody has used it on Windows by hand yet.** The tests run there, and the window was opened for a few seconds on a machine of GitHub.
-- The window in its present look has not been tried on Linux. Wayland, a real remote server, SSH and signed commits were not tried at all.
 - The interface is in English.
 
 [All limits](docs/usage.md#limits)

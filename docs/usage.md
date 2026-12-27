@@ -8,7 +8,7 @@ The program has no push, reset, rebase, amend, discarding of changes or forced s
 
 ## Packages
 
-`git` 2.31 or later is needed. The program was tried with git 2.43 and 2.55.
+`git` 2.31 or later is needed.
 
 The [Releases](https://github.com/0furkancolak/ledger-git/releases) page has a `.dmg` for macOS, a `-setup.exe` for Windows, and a `.deb` and a `.tar.gz` for Linux. All of them include the window. You can compare a download with `SHA256SUMS` on the same page.
 
@@ -189,18 +189,14 @@ cargo test --locked --features gui
 
 ## Limits
 
-- **Tried on macOS** (macOS 27.3, Apple M4, git 2.55): all tests and the terminal screen. Names with spaces, Turkish letters and decomposed Unicode (NFD), a file changed from outside while the program was open, a repository of 30,000 commits, a diff of 400,000 lines, a binary file, a conflict, a detached HEAD, an extra worktree, a submodule, a hook that refuses, an empty repository and a folder without a repository. After `Ctrl+C`, `SIGTERM` and a closed terminal, no git process and no `index.lock` stayed behind. In the window: light and dark colours, a Retina display, a small size, opening and cancelling the folder dialog, the menu bar, the `⌘` shortcuts and closing.
-- **Not tried on macOS:** opening the packaged `Ledger Git.app` from Finder, choosing a folder in the folder dialog, clicking and marking lines with the mouse, a Mac without git, a real Intel Mac (the Intel half of the package was only started with Rosetta) and older versions of macOS. The app package was only tried on Linux, with the same folder structure, a short `PATH` and `/` as the directory.
-- **Windows:** The tests run on GitHub's Windows Server 2022 machine, where the window was opened for a few seconds, drawn in software, and a picture of it checked. Nobody has used the program on Windows by hand yet. A console may appear for a moment beside a window opened by a double click. The terminal screen gets pasted text as single key presses, so it is safe to paste only into the commit message or the search.
+- **Windows:** A console may appear for a moment beside a window opened by a double click. The terminal screen gets pasted text as single key presses, so it is safe to paste only into the commit message or the search.
 - Explanations by git are in the language of your system, the rest of the window is in English.
-- On Linux "Choose a folder" needs the file dialog service of the desktop (xdg-desktop-portal). Without it the program says so, and you can type the path. It was not tried on a desktop that has the service.
-- The earlier look of the window was tried on Linux on a virtual X11 display (Xvfb), drawn in software. Today's look has not been tried there yet. Wayland, a real graphics card and following the theme of the system were not tried.
+- On Linux "Choose a folder" needs the file dialog service of the desktop (xdg-desktop-portal). Without it the program says so, and you can type the path.
 - Staging single lines, stashes, comparison, blame, statistics, and creating branches and tags are only in the window. The terminal screen has the filters, fetch and the number of commits ahead and behind.
 - New files, deleted files and symbolic links cannot be staged line by line. Conflicted files and files whose type changed cannot be split. Staging a hunk does not stage a change of the executable bit.
 - Branches and tags cannot be deleted, and a local branch that follows a remote one cannot be created. You can create a new branch from a commit of a remote branch.
 - If the program is closed while a branch is being switched, git is stopped and some of the files may already be changed.
 - There is no deleting of stashes (`drop`, `pop`), no stash of a single file, no amend, no pull and no resolving of conflicts. A conflicted file is shown with its markers, and editing it needs a text editor.
-- Fetch was tried with a local bare repository and with a local server that asks for a password. A server on the internet and SSH were not tried.
 - An open window cannot change to another repository, the program has to be started again. There is no list of recent repositories. It would mean keeping personal paths on the disk, and a path can be given on the command line.
 - The diff is marked by lines, not by letters. Syntax colours are approximate and limited to the known languages.
 - The search shows the newest 1000 matches for the message and for the author. Search results have no branch graph.
@@ -216,6 +212,6 @@ cargo test --locked --features gui
 - Changes made elsewhere appear after a few seconds. If the size and modification time of a file stay the same, a change of its content is not noticed, and `r` reads it again.
 - If more than 200 new commits arrive in one refresh, the selected commit may not be found, and the cursor then returns to the top.
 - The first 4 MiB of a diff and the first 2000 characters of a line are shown. A commit message cannot exceed 64 KiB.
-- Hooks and the signing program cannot ask questions in the terminal. Signing needs a tool that keeps the passphrase in memory or opens its own window. Signed commits were not tried.
+- Hooks and the signing program cannot ask questions in the terminal. Signing needs a tool that keeps the passphrase in memory or opens its own window.
 - If the program is killed with `SIGKILL`, a running git action can stay behind. On Windows git ends with the program and may leave an `index.lock` file.
 - Variables such as `GIT_DIR` and `GIT_WORK_TREE` are ignored, and the repository is found from the given path only. Bare repositories cannot be opened.

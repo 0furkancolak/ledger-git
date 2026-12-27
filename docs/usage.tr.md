@@ -8,7 +8,7 @@ Programda push, reset, rebase, amend, değişiklik silme ve zorla dal geçişi y
 
 ## Paketler
 
-`git` 2.31 veya üstü gerekir. Program git 2.43 ve 2.55 ile denendi.
+`git` 2.31 veya üstü gerekir.
 
 [Releases](https://github.com/0furkancolak/ledger-git/releases) sayfasında macOS için `.dmg`, Windows için `-setup.exe`, Linux için `.deb` ve `.tar.gz` bulunur. Pencere bütün paketlerde vardır. İndirdiğiniz dosyayı aynı sayfadaki `SHA256SUMS` ile karşılaştırabilirsiniz.
 
@@ -189,18 +189,14 @@ cargo test --locked --features gui
 
 ## Sınırlar
 
-- **macOS'ta denenenler** (macOS 27.3, Apple M4, git 2.55): Testlerin tamamı ve terminal ekranı. Boşluk, Türkçe harf ve ayrık Unicode (NFD) içeren adlar, program açıkken dışarıdan değişen dosya, 30.000 commit'lik repo, 400.000 satırlık fark, ikili dosya, çakışma, dalsız HEAD, ek çalışma dizini, alt modül, reddeden hook, boş repo ve repo olmayan klasör denendi. `Ctrl+C`, `SIGTERM` ve kapanan terminalden sonra git süreci veya `index.lock` kalmadığı denetlendi. Pencerede açık ve koyu renkler, Retina ekran, küçük boyut, klasör seçme penceresinin açılıp iptal edilmesi, menü çubuğu, `⌘` kısayolları ve kapanış denendi.
-- **macOS'ta denenmeyenler:** `Ledger Git.app` paketinin Finder'dan açılışı, klasör seçme penceresinde bir klasörün seçilmesi, fareyle tıklama ve satır işaretleme, git'in hiç kurulu olmadığı bir Mac, gerçek bir Intel Mac (paketin Intel bölümü yalnızca Rosetta ile açılıp sürümüne bakıldı) ve daha eski macOS sürümleri. Uygulama paketi yalnızca Linux'ta, aynı klasör yapısı, kısa `PATH` ve `/` dizini ile denendi.
-- **Windows:** Testler GitHub'ın Windows Server 2022 makinesinde çalışır, pencere orada yazılımla çizimle birkaç saniye açılıp ekran görüntüsüne bakıldı. Programı Windows'ta henüz kimse elle kullanmadı. Pencere, çift tıklamayla açıldığında yanında kısa süre bir konsol görünebilir. Terminal ekranında yapıştırılan metin tek tek basılmış tuşlar gibi gelir, bu yüzden metni yalnızca commit mesajına veya aramaya yapıştırabilirsiniz.
+- **Windows:** Pencere, çift tıklamayla açıldığında yanında kısa süre bir konsol görünebilir. Terminal ekranında yapıştırılan metin tek tek basılmış tuşlar gibi gelir, bu yüzden metni yalnızca commit mesajına veya aramaya yapıştırabilirsiniz.
 - Git'in açıklamaları sistem dilinde gelir, pencerenin geri kalanı İngilizcedir.
-- Linux'ta "Choose a folder" masaüstünün dosya seçme hizmetini (xdg-desktop-portal) ister. Hizmet yoksa bunu yazar, yolu elle girebilirsiniz. Hizmetin olduğu bir masaüstünde denenmedi.
-- Pencerenin önceki görünümü Linux'ta sanal bir X11 ekranında (Xvfb) ve yazılımla çizimle denendi. Bugünkü görünüm orada henüz denenmedi. Wayland, gerçek ekran kartı ve sistem temasının kendiliğinden izlenmesi denenmedi.
+- Linux'ta "Choose a folder" masaüstünün dosya seçme hizmetini (xdg-desktop-portal) ister. Hizmet yoksa bunu yazar, yolu elle girebilirsiniz.
 - Satır satır stage, stash, karşılaştırma, blame, istatistik, dal ve etiket oluşturma yalnızca penceredendir. Terminal ekranında süzgeçler, fetch ve ileri geri sayısı vardır.
 - Yeni, silinen ve sembolik bağ olan dosyalar satır satır stage edilemez. Çakışan dosyalar ve türü değişen dosyalar parçalanamaz. Parça stage edildiğinde dosyanın çalıştırma izni değişikliği stage edilmez.
 - Dal ve etiket silme, uzak dalı izleyen yerel dal açma yoktur. Bir uzak dalın commit'inden yeni dal açabilirsiniz.
 - Dal geçişi sürerken program kapatılırsa git durdurulur ve dosyaların bir kısmı değişmiş kalabilir.
 - Stash silme (`drop`, `pop`), tek dosyalık stash, amend, pull ve çakışma çözme yoktur. Çakışan dosya işaretleriyle gösterilir, düzenlemek için bir metin düzenleyici gerekir.
-- Fetch yerel bir bare repo ve parola isteyen yerel bir sunucuyla denendi. İnternetteki bir sunucu ve SSH denenmedi.
 - Pencere açıkken başka bir repoya geçilemez, programı yeniden başlatmanız gerekir. Son açılan repoların listesi yoktur. Bunun için kişisel dizin yollarını diskte saklamak gerekirdi, repo yolunu komut satırından verebilirsiniz.
 - Fark metni harf harf değil, satır satır işaretlenir. Sözdizimi renkleri yaklaşıktır ve bilinen dillerle sınırlıdır.
 - Arama mesaj ve yazar için ayrı ayrı en yeni 1000 eşleşmeyi gösterir. Arama sonuçlarında dal grafiği çizilmez.
@@ -216,6 +212,6 @@ cargo test --locked --features gui
 - Dışarıda yapılan değişiklikler birkaç saniye gecikmeyle görünür. Dosyanın boyutu ve değişme zamanı aynı kalırsa içerik değişikliği fark edilmez, `r` ile yenileyebilirsiniz.
 - Bir yenilemede 200'den fazla yeni commit gelirse seçili commit bulunamayabilir, imleç o zaman en üste döner.
 - Bir farkın ilk 4 MiB'ı, bir satırın ilk 2000 karakteri gösterilir. Commit mesajı 64 KiB'ı aşamaz.
-- Hook'lar ve imzalama programı terminalden soru soramaz. Parolası bellekte tutulan ya da kendi penceresini açan bir imzalama aracı gerekir. İmzalı commit denenmedi.
+- Hook'lar ve imzalama programı terminalden soru soramaz. Parolası bellekte tutulan ya da kendi penceresini açan bir imzalama aracı gerekir.
 - Program `SIGKILL` ile öldürülürse o sırada süren git işlemi arkada kalabilir. Windows'ta git de programla birlikte sonlanır ve `index.lock` dosyası kalabilir.
 - `GIT_DIR` ve `GIT_WORK_TREE` gibi değişkenler dikkate alınmaz, repo yalnızca verilen yoldan bulunur. Bare repo açılmaz.

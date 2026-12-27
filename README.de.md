@@ -103,9 +103,6 @@ Im Fenster liegen oben die Seiten Changes, History, Stashes und Statistics. Die 
 - **Push und Pull gibt es nicht.** Beides bleibt bei `git` im Terminal. Konflikte werden angezeigt, lassen sich hier aber nicht lösen. Branches, Tags und Stashes können nicht gelöscht werden.
 - Einzelne Zeilen, Stashes, Blame, Vergleich, Statistik und das Anlegen von Branches oder Tags gibt es nur im Fenster.
 - Schließen Sie das Programm nicht während eines Branch-Wechsels. Git wird dann angehalten, und ein Teil der Dateien kann schon geändert sein.
-- Getestet unter macOS 27.3 auf einem Apple M4. Die gepackte App, Mausklicks, ein echter Intel-Mac und ältere macOS-Versionen wurden nicht getestet.
-- **Unter Windows hat es noch niemand von Hand benutzt.** Die Tests laufen dort, und das Fenster war auf einem Rechner von GitHub einige Sekunden offen.
-- Das heutige Aussehen des Fensters wurde unter Linux noch nicht getestet. Wayland, ein echter entfernter Server, SSH und signierte Commits wurden gar nicht getestet.
 - Die Oberfläche ist auf Englisch.
 
 [Alle Grenzen](docs/usage.md#limits) (auf Englisch)

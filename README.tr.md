@@ -103,9 +103,6 @@ Pencerede Changes, History, Stashes ve Statistics sayfaları üsttedir. İki gö
 - **Push ve pull yoktur.** İkisi de terminaldeki `git` ile yapılır. Çakışmalar gösterilir ama burada çözülemez. Dal, etiket ve stash silinemez.
 - Tek satır stage etme, stash, blame, karşılaştırma, istatistik, dal ve etiket oluşturma yalnızca penceredendir.
 - Dal geçişi sürerken program kapatılırsa git durdurulur ve dosyaların bir kısmı değişmiş kalabilir.
-- macOS 27.3 üzerinde, Apple M4 ile denendi. Paketlenmiş uygulama, fareyle tıklama, gerçek bir Intel Mac ve eski macOS sürümleri denenmedi.
-- **Windows'ta henüz kimse elle kullanmadı.** Testler orada çalışır, pencere GitHub'ın bir makinesinde birkaç saniye açıldı.
-- Pencerenin bugünkü görünümü Linux'ta denenmedi. Wayland, gerçek bir uzak sunucu, SSH ve imzalı commit hiç denenmedi.
 - Arayüz İngilizcedir.
 
 [Sınırların tamamı](docs/usage.tr.md#sınırlar)
