@@ -47,6 +47,7 @@ mod sidebar;
 mod stashes;
 mod statistics;
 mod theme;
+mod update_bar;
 mod view;
 mod welcome;
 

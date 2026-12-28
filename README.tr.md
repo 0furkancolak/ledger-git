@@ -37,6 +37,7 @@ Ledger Git tehlikeli komutları dışarıda bırakır. Push, reset, rebase, amen
 - **Karşılaştırır ve kenara koyar.** İki commit karşılaştırılabilir, stash oluşturulup uygulanabilir.
 - **Kendi git'inizi kullanır.** Her iş `git` komutuyla yapılır, bu yüzden ayarlarınız ve hook'larınız geçerlidir. Hook commit'i reddederse nedeni görünür ve mesajınız kaybolmaz.
 - **İki görünümü vardır.** Terminal ekranı ve açık ya da koyu renkli bir pencere. `⌘K` veya `Ctrl+K` her komutu adıyla bulur.
+- **Güncelleme.** Yeni sürüm çıkınca pencere haber verir, tıkladığınızda indirip kurar. Linux'ta indirme sayfasını açar. GitHub'a günde bir bakar, bunu komut listesinden kapatabilirsiniz.
 
 ## Kurulum
 

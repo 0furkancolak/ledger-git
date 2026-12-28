@@ -37,6 +37,7 @@ Ledger Git leaves the dangerous commands out. It has no push, reset, rebase, ame
 - **Compare and set aside.** Compare two commits, make and apply stashes.
 - **Your own git.** Everything runs through the `git` command, so your settings and hooks apply. If a hook refuses a commit, you see why and your message is kept.
 - **Two views.** A terminal screen and a window with light and dark colours. `⌘K` or `Ctrl+K` finds every command by name.
+- **Updates.** The window tells when a new version is out and installs it when you click. On Linux it opens the download page. The daily look at GitHub can be turned off in the list of commands.
 
 ## Install
 

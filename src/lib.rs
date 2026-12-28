@@ -16,3 +16,5 @@ pub mod syntax;
 pub mod terminal;
 mod text;
 pub mod ui;
+#[cfg(feature = "gui")]
+mod update;

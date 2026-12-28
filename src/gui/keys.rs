@@ -5,6 +5,7 @@ use gpui::{Action, KeyBinding, Keystroke, Menu, MenuItem, actions};
 use ratatui::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 
 use super::palette::Command;
+use super::update_bar::{CHECKS_LABEL, ChangeUpdateChecks, LOOK_LABEL, LookForUpdate};
 use crate::app::page::Page;
 
 #[cfg(test)]
@@ -36,7 +37,12 @@ macro_rules! shortcut {
 pub fn menus() -> Vec<Menu> {
     let item = |label: &'static str, command| MenuItem::action(label, Run(command));
     vec![
-        Menu::new(APP_NAME).items([MenuItem::action("Quit ledger-git", Quit)]),
+        Menu::new(APP_NAME).items([
+            MenuItem::action(LOOK_LABEL, LookForUpdate),
+            MenuItem::action(CHECKS_LABEL, ChangeUpdateChecks),
+            MenuItem::separator(),
+            MenuItem::action("Quit ledger-git", Quit),
+        ]),
         Menu::new("Repository").items([
             item("Fetch from the remotes", Command::Fetch),
             item("Read everything again", Command::Reload),

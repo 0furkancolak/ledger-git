@@ -9,10 +9,12 @@ use gpui_component::input::{InputEvent, InputState, TextareaState};
 
 use super::diff_rows::{self, DiffLayout, DiffRows};
 use super::grouped::GroupedRows;
+use super::layout::update_look;
 use super::palette_view::OpenPalette;
 use super::rows::{Highlight, RowList};
 use super::selection::LineSelection;
 use super::theme;
+use super::update_bar::UpdateBar;
 use crate::app::files::{FileEntry, FileOrder};
 use crate::app::page::{Page, Pages};
 use crate::app::{App, Dialog, Panel};
@@ -99,6 +101,7 @@ pub struct MainView {
     pub focus: FocusHandle,
     /// Someone who uses the mouse does not need to know which panel the keys act on.
     pub is_focus_visible: bool,
+    pub updates: Entity<UpdateBar>,
     shown: Shown,
     notice_since: Instant,
     _subscriptions: Vec<Subscription>,
@@ -127,6 +130,7 @@ impl MainView {
         let focus = cx.focus_handle();
         focus.focus(window, cx);
         theme::follow_system(window, cx);
+        let updates = cx.new(|cx| UpdateBar::new(update_look(cx), focus.clone(), cx));
         let subscriptions = vec![
             cx.subscribe_in(&palette_input, window, Self::on_palette_event),
             cx.subscribe_in(&message_input, window, Self::on_message_event),
@@ -159,6 +163,7 @@ impl MainView {
             compare_base: None,
             focus,
             is_focus_visible: false,
+            updates,
             shown: Shown::default(),
             notice_since: Instant::now(),
             _subscriptions: subscriptions,

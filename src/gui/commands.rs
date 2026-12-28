@@ -6,6 +6,7 @@ use ratatui::crossterm::event::KeyCode;
 use super::palette::Command;
 use super::palette_view::Question;
 use super::theme;
+use super::update_bar::{ChangeUpdateChecks, LookForUpdate};
 use super::view::MainView;
 use crate::app::page::Page;
 use crate::app::{Dialog, Panel, Scope};
@@ -53,6 +54,8 @@ impl MainView {
             Command::ToggleDiffLayout => self.toggle_diff_layout(),
             Command::ToggleTheme => theme::toggle(window, cx),
             Command::ShowShortcuts => self.press(KeyCode::Char('?'), window, cx),
+            Command::LookForUpdate => window.dispatch_action(Box::new(LookForUpdate), cx),
+            Command::ChangeUpdateChecks => window.dispatch_action(Box::new(ChangeUpdateChecks), cx),
             Command::Quit => cx.quit(),
         }
         self.after_input(window, cx);

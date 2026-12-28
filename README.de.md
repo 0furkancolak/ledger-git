@@ -37,6 +37,7 @@ Ledger Git lässt die gefährlichen Befehle weg. Push, Reset, Rebase, Amend, das
 - **Vergleichen und beiseitelegen.** Zwei Commits vergleichen, Stashes erstellen und anwenden.
 - **Ihr eigenes Git.** Alles läuft über den Befehl `git`, Ihre Einstellungen und Hooks gelten also. Lehnt ein Hook den Commit ab, sehen Sie den Grund, und Ihre Nachricht bleibt erhalten.
 - **Zwei Ansichten.** Ein Terminalbildschirm und ein Fenster mit hellen und dunklen Farben. `⌘K` oder `Ctrl+K` findet jeden Befehl beim Namen.
+- **Aktualisierungen.** Das Fenster meldet eine neue Version und installiert sie, wenn Sie klicken. Unter Linux öffnet es die Download-Seite. Die tägliche Anfrage bei GitHub lässt sich in der Befehlsliste abschalten.
 
 ## Installation
 

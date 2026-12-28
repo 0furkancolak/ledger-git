@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use super::icons;
+use super::update_bar::{CHECKS_LABEL, LOOK_LABEL};
 use crate::app::page::{Page, Pages};
 use crate::app::reports::BlameTarget;
 use crate::app::{App, Scope};
@@ -48,6 +49,8 @@ pub enum Command {
     ToggleDiffLayout,
     ToggleTheme,
     ShowShortcuts,
+    LookForUpdate,
+    ChangeUpdateChecks,
     Quit,
 }
 
@@ -157,6 +160,8 @@ fn general_entries(app: &App) -> Vec<Entry> {
         Entry::new(icons::DARK, "Light or dark", "T", Command::ToggleTheme),
         Entry::new(icons::RELOAD, "Read everything again", "R", Command::Reload),
         Entry::new(icons::KEYBOARD, "Keyboard shortcuts", "?", Command::ShowShortcuts),
+        Entry::new(icons::FETCH, LOOK_LABEL, "", Command::LookForUpdate),
+        Entry::new(icons::FETCH, CHECKS_LABEL, "", Command::ChangeUpdateChecks),
         Entry::new(icons::QUIT, "Quit", "", Command::Quit),
     ];
     if app.query().is_some() {

@@ -16,6 +16,7 @@ use super::keys;
 use super::palette::Command;
 use super::rows::shortened;
 use super::theme::{BODY_SIZE, Palette, RADIUS, SMALL_SIZE};
+use super::update_bar;
 use super::view::{MainView, Width};
 use crate::app::history::Paging;
 use crate::app::page::{Direction, Page};
@@ -271,9 +272,24 @@ fn short_path(path: &Path) -> String {
     below_home.map_or_else(|| printable_path(path), |rest| printable_path(&Path::new("~").join(rest)))
 }
 
+/// The colours for the bar about updates.
+pub fn update_look(cx: &gpui::App) -> update_bar::Look {
+    let palette = Palette::of(cx);
+    update_bar::Look {
+        background: palette.window,
+        border: palette.border,
+        text: palette.text,
+        accent: palette.accent,
+        accent_text: palette.on_accent,
+        hover: palette.hover,
+    }
+}
+
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.fit_into(window);
+        let look = update_look(cx);
+        self.updates.update(cx, |bar, _| bar.set_look(look));
         let palette = Palette::of(cx);
         div()
             .id("main")
@@ -309,6 +325,7 @@ impl Render for MainView {
             .text_size(px(BODY_SIZE))
             .child(self.render_toolbar(window, cx))
             .child(self.render_page(cx))
+            .child(self.updates.clone())
             .child(self.render_status_bar(cx))
             .children(self.render_overlay(cx))
             .children(self.render_palette(cx))
